@@ -265,9 +265,11 @@ Skill 管理提供三层 REST API：
 
 | API 层 | 说明 | 文档链接 |
 |--------|------|----------|
-| **Client API** | 客户端运行时查询/下载 Skill（默认需要身份；匿名读取需[显式启用并满足授权条件](../auth.mdx)） | [客户端API - 下载 Skill](../open-api.md#34-下载-skill) |
+| **Client API** | 客户端运行时元数据查询、ZIP 下载和搜索（默认需要身份；匿名读取需[显式启用并满足授权条件](../auth.mdx)） | [客户端API - 查询 Skill 元数据](../open-api.md#341-查询-skill-元数据) |
 | **Console API** | 控制台管理操作（需登录认证） | [控制台API - Skills 管理](../../admin/console-api.md#7-skills-管理) |
 | **Admin API** | 集群内部管理接口 | [运维API - AI Skills 管理](../../admin/admin-api.md#7-ai-skills-管理) |
+
+运行时判断 Skill 是否有新版本时，可调用 `GET /v3/client/ai/skills/info` 获取解析后的在线版本令牌和元数据，无需传输 ZIP。版本路由优先级为 `version` > `label` > 服务端维护的 `latest`；令牌变化后，再通过下载接口按精确版本取回完整包，避免轮询整个 ZIP。
 
 ### 4.3. Java SDK
 
@@ -275,5 +277,7 @@ Nacos 提供两种 Java SDK 用于 Skill 的程序化管理：
 
 | SDK | 适用场景 | 文档链接 |
 |-----|---------|----------|
-| **nacos-client** | 客户端运行时加载和订阅 Skill | [Java SDK - Skill 能力](../java-sdk/usage.md#8-skill-能力) |
+| **nacos-client** | 客户端运行时元数据查询、加载和订阅 Skill | [Java SDK - Skill 能力](../java-sdk/usage.md#81-查询-skill-元数据) |
 | **nacos-maintainer-client** | 运维管理操作（创建、发布、上下线等），适用于自动化运维和 CI/CD | [运维SDK - Skill 能力](../../admin/maintainer-sdk.md#9-skill-能力) |
+
+`nacos-client` 提供 `getSkillInfo`、`getSkillInfoByVersion` 和 `getSkillInfoByLabel` 用于只取元数据，`downloadSkillZip*` 和 `subscribeSkill` 用于获取包内容。

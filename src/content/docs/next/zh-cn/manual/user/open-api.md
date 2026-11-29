@@ -636,6 +636,107 @@ curl -f -H "accessToken: ${NACOS_ACCESS_TOKEN}" '127.0.0.1:8848/nacos/v3/client/
 
 `200` 返回 Skill ZIP 文件（`Content-Type: application/zip`），以上命令保存为 `my-skill.zip`，不使用 JSON `Result` 包装。`304` 无响应体，客户端继续使用已有 ZIP 缓存，不应以空响应覆盖缓存文件。两种响应均会在值非空时返回 `ETag`、`X-Nacos-Skill-Md5` 和 `X-Nacos-Skill-Resolved-Version`，分别用于内容校验及确认解析后的版本。
 
+#### 3.4.1. 查询 Skill 元数据
+
+##### 接口描述
+
+返回单个在线 Skill 版本的运行时元数据，不传输 Skill ZIP 包。可用返回的 `version` 令牌判断本地缓存是否最新；令牌变化时，再通过[下载 Skill](#34-下载-skill)并传入 `version=<令牌>` 精确下载对应版本。
+
+版本路由与下载接口一致：
+
+1. 优先使用明确的 `version`；
+2. 未传 `version` 时使用 `label`；
+3. 两者都未传时使用服务端维护的 `latest`。
+
+响应中的 `version` 是解析后的在线版本令牌，与下载接口 `X-Nacos-Skill-Resolved-Version` 响应头中的值相同。
+
+##### 起始版本
+
+`3.3.1`
+
+##### 请求方式
+
+`GET`
+
+##### 请求URL
+
+`/nacos/v3/client/ai/skills/info`
+
+##### 请求参数
+
+| 参数名           | 类型       | 必填    | 参数描述                    |
+|---------------|----------|-------|-------------------------|
+| `namespaceId` | `string` | 否     | 命名空间，默认为`public`          |
+| `name`        | `string` | **是** | Skill 名称                |
+| `version`     | `string` | 否     | 在线 Skill 的明确版本号         |
+| `label`       | `string` | 否     | Skill 标签，例如 `latest` 或 `stable` |
+
+##### 返回数据
+
+| 字段 | 类型 | 描述 |
+|------|------|------|
+| `namespaceId` | `string` | 命名空间 ID |
+| `name` | `string` | Skill 名称 |
+| `description` | `string` | Skill 资源描述 |
+| `version` | `string` | 解析后的在线版本令牌 |
+| `updateTime` | `long` | Skill 元数据更新时间，毫秒时间戳 |
+| `enable` | `boolean` | Skill 是否启用 |
+| `labels` | `map<string, string>` | label 到版本的映射，例如 `{"latest":"1.2.0","stable":"1.1.0"}` |
+| `frontMatter` | `map<string, string>` | 展示版本 `SKILL.md` 解析出的 front matter；请求版本不是展示版本或元数据不可用时为 null |
+| `frontMatterTruncated` | `boolean` | 自定义 front matter 字段是否被省略或截断；`frontMatter` 不可用时为 null |
+
+##### 示例
+
+* 请求示例
+
+```shell
+curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
+  --data-urlencode 'namespaceId=public' \
+  --data-urlencode 'name=my-skill'
+```
+
+按明确版本或按 label 查询：
+
+```shell
+curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
+  --data-urlencode 'name=my-skill' --data-urlencode 'version=1.1.0'
+
+curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
+  --data-urlencode 'name=my-skill' --data-urlencode 'label=stable'
+```
+
+同时传入 `version` 和 `label` 时，`version` 优先。
+
+* 返回示例
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "namespaceId": "public",
+    "name": "my-skill",
+    "description": "Export a conversation to PDF",
+    "version": "1.2.0",
+    "updateTime": 1761000000000,
+    "enable": true,
+    "labels": {
+      "latest": "1.2.0",
+      "stable": "1.1.0"
+    },
+    "frontMatter": {
+      "name": "my-skill",
+      "description": "Export a conversation to PDF",
+      "version": "1.2.0",
+      "license": "MIT"
+    },
+    "frontMatterTruncated": false
+  }
+}
+```
+
+Skill 不存在，或 `version`/`label` 无法解析时，返回 `404` 和业务错误码 `20004`；缺少 `name` 时返回 `400` 和 `PARAMETER_MISSING`，Skill 名称非法时返回 `400` 和 `PARAMETER_VALIDATE_ERROR`。该接口不返回 ZIP 主体，也不增加下载计数。
+
 > **Agent 管理 API 说明：** 以下 Agent API（3.5～3.11）是后续推荐的统一集成方向，未来将逐步替代现有 A2A 管理 API。新接入的用户和 SDK 应优先对接并兼容这些 Agent 管理 API，避免为新集成继续依赖旧 A2A API；已有 A2A 集成可依据后续版本发布和迁移说明逐步切换。这里描述的是管理 API 的演进，不表示 A2A 协议本身已废弃。
 
 ### 3.5. 发现 Agent

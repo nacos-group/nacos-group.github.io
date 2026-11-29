@@ -2539,9 +2539,75 @@ try {
 
 ## 8. Skill Capabilities
 
-> Skills are distributed via the Java SDK as ZIP packages containing SKILL.md and all resource files (binary resources are decoded from Base64 back to raw bytes). The SDK currently exposes three download variants: by name, by version, and by label, and also supports subscribing to Skill changes.
+> Skills are distributed via the Java SDK as ZIP packages containing SKILL.md and all resource files (binary resources are decoded from Base64 back to raw bytes). The SDK exposes metadata-only queries so callers can detect the current version first, three download variants (by name, by version, and by label), and subscription support for Skill changes.
 
-### 8.1. Download Skill ZIP
+### 8.1. Query Skill Metadata
+
+#### Description
+
+Get one Skill's runtime metadata without downloading the ZIP package. The resolved `version` field is the current online version token; compare it with the locally cached version and download the exact package only when it changes.
+
+Version routing priority:
+
+1. explicit `version`;
+2. `label`, when `version` is absent;
+3. the server-managed `latest`, when both are absent.
+
+```java
+SkillInfo getSkillInfo(String skillName) throws NacosException;
+SkillInfo getSkillInfoByVersion(String skillName, String version) throws NacosException;
+SkillInfo getSkillInfoByLabel(String skillName, String label) throws NacosException;
+```
+
+#### Request Parameters
+
+| Name      | Type   | Description                                    | Default     |
+|:----------|:-------|------------------------------------------------|-------------|
+| skillName | String | Skill name (unique identifier)                 | — required  |
+| version   | String | Exact online Skill version; latest when null   | —           |
+| label     | String | Target label (for example: `latest`, `stable`) | — required for `getSkillInfoByLabel` |
+
+#### Response
+
+`SkillInfo` runtime metadata:
+
+| Field | Type | Description |
+|:------|:-----|:------------|
+| namespaceId | String | Namespace ID |
+| name | String | Skill name |
+| description | String | Skill resource description |
+| version | String | Resolved online version token |
+| updateTime | Long | Skill metadata update time in milliseconds |
+| enable | boolean | Whether the Skill is enabled |
+| labels | Map&lt;String, String&gt; | Label-to-version mapping |
+| frontMatter | Map&lt;String, String&gt; | Display-version front matter; null when the requested version is not the display version |
+| frontMatterTruncated | Boolean | Whether custom front matter fields were omitted or shortened; null when `frontMatter` is unavailable |
+
+#### Example
+
+```java
+Properties properties = new Properties();
+properties.setProperty("username", System.getenv("NACOS_USERNAME"));
+properties.setProperty("password", System.getenv("NACOS_PASSWORD"));
+properties.setProperty(PropertyKeyConst.SERVER_ADDR, "{serverAddr}");
+AiService aiService = AiFactory.createAiService(properties);
+try {
+    SkillInfo latest = aiService.skill().getSkillInfo("{skillName}");
+    System.out.println("current version: " + latest.getVersion());
+    SkillInfo stable = aiService.skill().getSkillInfoByLabel("{skillName}", "stable");
+    System.out.println("stable version: " + stable.getVersion());
+    SkillInfo exact = aiService.skill().getSkillInfoByVersion("{skillName}", "1.0.0");
+    System.out.println("exact version: " + exact.getVersion());
+} catch (NacosException e) {
+    e.printStackTrace();
+}
+```
+
+#### Exceptions
+
+Throws NacosException when the skill, version, or label is not found, when a required parameter is blank, or on query error.
+
+### 8.2. Download Skill ZIP
 
 #### Description
 
@@ -2581,7 +2647,7 @@ try {
 
 Throws NacosException when the skill is not found or on query error.
 
-### 8.2. Download Skill ZIP by Version
+### 8.3. Download Skill ZIP by Version
 
 #### Description
 
@@ -2622,7 +2688,7 @@ try {
 
 Throws NacosException when the skill or specified version is not found, or on query error.
 
-### 8.3. Download Skill ZIP by Label
+### 8.4. Download Skill ZIP by Label
 
 #### Description
 
@@ -2663,7 +2729,7 @@ try {
 
 Throws NacosException when the skill or specified label is not found, or on query error.
 
-### 8.4. Subscribe Skill
+### 8.5. Subscribe Skill
 
 #### Description
 
@@ -2713,7 +2779,7 @@ try {
 
 Throws NacosException when request parameters are invalid or subscription processing fails.
 
-### 8.5. Unsubscribe Skill
+### 8.6. Unsubscribe Skill
 
 #### Description
 

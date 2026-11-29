@@ -2533,9 +2533,75 @@ try {
 
 ## 8. Skill 能力
 
-> Skill 在 Java SDK 中以 ZIP 压缩包的形式分发，包含 SKILL.md 和全部资源文件（二进制资源会从 Base64 自动解码为原始字节）。SDK 当前提供按名称、按版本、按标签三种下载方式，并支持订阅 Skill 变更。
+> Skill 在 Java SDK 中以 ZIP 压缩包的形式分发，包含 SKILL.md 和全部资源文件（二进制资源会从 Base64 自动解码为原始字节）。SDK 提供只取元数据的查询方法，便于先判断当前版本，再按名称、按版本、按标签三种方式下载，并支持订阅 Skill 变更。
 
-### 8.1. 下载 Skill ZIP
+### 8.1. 查询 Skill 元数据
+
+#### 描述
+
+只获取单个 Skill 的运行时元数据，不下载 ZIP 包。响应中的 `version` 是当前在线版本令牌；与本地缓存版本对比后，仅在变化时再按精确版本下载。
+
+版本路由优先级：
+
+1. 优先使用明确的 `version`；
+2. 未传 `version` 时使用 `label`；
+3. 两者都未传时使用服务端维护的 `latest`。
+
+```java
+SkillInfo getSkillInfo(String skillName) throws NacosException;
+SkillInfo getSkillInfoByVersion(String skillName, String version) throws NacosException;
+SkillInfo getSkillInfoByLabel(String skillName, String label) throws NacosException;
+```
+
+#### 请求参数
+
+| 名称       | 类型     | 描述                         | 默认值 |
+|:---------|:-------|----------------------------|-----|
+| skillName | String | Skill 名称（唯一标识）             | 无，必填 |
+| version   | String | 明确的在线版本号；为 null 时取最新版本     | 无    |
+| label     | String | 目标标签，例如 `latest`、`stable` | `getSkillInfoByLabel` 必填 |
+
+#### 返回参数
+
+`SkillInfo` 运行时元数据：
+
+| 字段 | 类型 | 描述 |
+|:-----|:-----|:-----|
+| namespaceId | String | 命名空间 ID |
+| name | String | Skill 名称 |
+| description | String | Skill 资源描述 |
+| version | String | 解析后的在线版本令牌 |
+| updateTime | Long | Skill 元数据更新时间，毫秒时间戳 |
+| enable | boolean | Skill 是否启用 |
+| labels | Map&lt;String, String&gt; | label 到版本的映射 |
+| frontMatter | Map&lt;String, String&gt; | 展示版本的 front matter；请求版本不是展示版本时为 null |
+| frontMatterTruncated | Boolean | 自定义 front matter 字段是否被省略或截断；`frontMatter` 不可用时为 null |
+
+#### 请求示例
+
+```java
+Properties properties = new Properties();
+properties.setProperty("username", System.getenv("NACOS_USERNAME"));
+properties.setProperty("password", System.getenv("NACOS_PASSWORD"));
+properties.setProperty(PropertyKeyConst.SERVER_ADDR, "{serverAddr}");
+AiService aiService = AiFactory.createAiService(properties);
+try {
+    SkillInfo latest = aiService.skill().getSkillInfo("{skillName}");
+    System.out.println("current version: " + latest.getVersion());
+    SkillInfo stable = aiService.skill().getSkillInfoByLabel("{skillName}", "stable");
+    System.out.println("stable version: " + stable.getVersion());
+    SkillInfo exact = aiService.skill().getSkillInfoByVersion("{skillName}", "1.0.0");
+    System.out.println("exact version: " + exact.getVersion());
+} catch (NacosException e) {
+    e.printStackTrace();
+}
+```
+
+#### 异常说明
+
+Skill、版本或标签不存在，必填参数为空，或查询异常时，抛出 NacosException。
+
+### 8.2. 下载 Skill ZIP
 
 #### 描述
 
@@ -2575,7 +2641,7 @@ try {
 
 Skill 不存在或查询异常时，抛出 NacosException。
 
-### 8.2. 按版本下载 Skill ZIP
+### 8.3. 按版本下载 Skill ZIP
 
 #### 描述
 
@@ -2616,7 +2682,7 @@ try {
 
 Skill 或指定版本不存在、查询异常时，抛出 NacosException。
 
-### 8.3. 按标签下载 Skill ZIP
+### 8.4. 按标签下载 Skill ZIP
 
 #### 描述
 
@@ -2657,7 +2723,7 @@ try {
 
 Skill 或指定标签不存在、查询异常时，抛出 NacosException。
 
-### 8.4. 订阅 Skill
+### 8.5. 订阅 Skill
 
 #### 描述
 
@@ -2707,7 +2773,7 @@ try {
 
 请求参数不合法或订阅处理异常时，抛出 NacosException。
 
-### 8.5. 取消订阅 Skill
+### 8.6. 取消订阅 Skill
 
 #### 描述
 
