@@ -33,6 +33,13 @@
         "translations": {
           "en": "Nacos Kubernetes"
         }
+      },
+      {
+        "label": "Nacos Native",
+        "link": "docs/quickstart/quick-start-native/",
+        "translations": {
+          "en": "Nacos Native"
+        }
       }
     ]
   },

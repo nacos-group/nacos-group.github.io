@@ -4,7 +4,6 @@ keywords: [Nacos, Native Image, GraalVM, 快速开始]
 description: 从 Nacos 3.3.0 源码构建和运行 Native Image，配置插件、数据库及运行环境。
 sidebar:
     order: 4
-    hidden: true
 ---
 
 # Nacos Native 快速开始
@@ -202,31 +201,46 @@ Nacos 暂不提供官方 Native Docker 镜像。Native 的插件组合在构建�
 
 ## 附录：补充 Native 元数据
 
-所选插件或驱动需要补充元数据时，使用 GraalVM tracing agent 临时运行 JVM 程序，记录 Native 编译所需的反射、JNI 和资源访问。采集完成后停止 JVM，再返回第 2.2 节构建 Native。
+所选插件或驱动需要补充元数据时，在 GraalVM tracing agent 下运行 JVM AOT 应用，记录 Native 编译所需的反射、JNI 和资源访问。采集的 trace 必须来自 Native 构建所编译的同一份 AOT 代码，因此结构配置要与构建保持一致。采集完成后停止 JVM，再返回第 2.2 节构建 Native。
 
-完成第 1、2.1 节的构建环境、工作目录和插件准备后，在源码根目录生成用于采集的 JVM 包：
+先完成第 1 节和第 2.1 节的构建环境、工作目录和插件准备。以下命令都在源码根目录执行。第一步安装模块，并在不编译 Native 的情况下生成 AOT 输出：
 
 ```bash
 mvn -B '-Prelease-nacos,!dev' clean install -DskipTests
-mkdir -p "$NACOS_NATIVE_WORK/jvm"
-tar -xzf "distribution/target/nacos-server-${NACOS_VERSION}.tar.gz" -C "$NACOS_NATIVE_WORK/jvm"
+mvn -B '-Pnative,!dev' -pl bootstrap package -DskipNativeBuild=true \
+  -Dnacos.native.config="$NACOS_NATIVE_WORK/build.properties" \
+  -Dnacos.native.metadata="$NACOS_NATIVE_WORK/metadata" \
+  -Dnacos.native.plugins="$NACOS_NATIVE_WORK/plugins" \
+  -Dnacos.native.deployment=merged \
+  -Dnacos.native.standalone=true
 ```
 
-采集过程需要实际运行 Nacos。按第 3.1、3.2 节准备独立的测试数据库和鉴权凭据，填写到 `$NACOS_NATIVE_WORK/jvm/nacos/conf/application.properties`，并保持数据库类型、插件和功能开关与目标 Native 构建一致。随后启动采集：
+这一步会生成 `bootstrap/target/native/classpath.args`，其中的类路径与 Native 构建使用的相同。
+
+为采集单独准备一个 Nacos home，并复制默认配置：
+
+```bash
+mkdir -p "$NACOS_NATIVE_WORK/trace-home"
+cp -r distribution/conf "$NACOS_NATIVE_WORK/trace-home/"
+```
+
+按第 3.1、3.2 节在 `$NACOS_NATIVE_WORK/trace-home/conf/application.properties` 中填写数据库和鉴权信息，使用可以丢弃的测试数据库。数据库类型、插件和功能开关要与计划构建的 Native 保持一致。
+
+使用第 1 节的 GraalVM JDK 启动被采集的应用。trace 目录必须是尚不存在的目录：
 
 ```bash
 "$JAVA_HOME/bin/java" \
-  "-agentlib:native-image-agent=config-output-dir=$NACOS_NATIVE_WORK/metadata" \
-  -Dnacos.standalone=true -Dnacos.deployment.type=merged \
-  "-Dnacos.home=$NACOS_NATIVE_WORK/jvm/nacos" \
-  "-Dloader.path=$NACOS_NATIVE_WORK/jvm/nacos/plugins,$NACOS_NATIVE_WORK/plugins" \
-  -jar "$NACOS_NATIVE_WORK/jvm/nacos/target/nacos-server.jar" \
-  "--spring.config.additional-location=file:$NACOS_NATIVE_WORK/jvm/nacos/conf/" \
-  "--logging.config=$NACOS_NATIVE_WORK/jvm/nacos/conf/nacos-logback.xml"
+  "-agentlib:native-image-agent=config-output-dir=$NACOS_NATIVE_WORK/trace" \
+  -Dspring.aot.enabled=true -Dnacos.standalone=true -Dnacos.deployment.type=merged \
+  -Dnacos.home="$NACOS_NATIVE_WORK/trace-home" \
+  -Dspring.config.additional-location="file:$NACOS_NATIVE_WORK/trace-home/conf/" \
+  @bootstrap/target/native/classpath.args com.alibaba.nacos.bootstrap.NacosBootstrap
 ```
 
-测试 JVM 启动后，在另一个终端按[标准快速开始的验证步骤](./quick-start.mdx#3验证nacos服务是否启动成功)初始化测试账号并执行登录、配置和服务操作，通过 SDK 执行所需的 gRPC 调用；启用 AI 或自定义插件时也要执行对应功能。这些操作用于让采集覆盖实际使用路径。
+等服务启动完成后，在另一个终端按[标准快速开始的验证步骤](./quick-start.mdx#3验证nacos服务是否启动成功)初始化测试账号，并执行登录、配置和服务操作。所需的 gRPC 调用通过 SDK 完成；启用 AI 或自定义插件时也要执行对应功能。这些操作让采集覆盖应用实际访问的路径。完成后用 `Ctrl+C` 正常停止 JVM。
 
-完成后用 `Ctrl+C` 正常停止采集进程。将命令中的 `config-output-dir` 改为 `config-merge-dir`，保留测试数据再次启动并验证读取，合并重启后的路径；再次停止进程后，检查生成的元数据，再返回第 2.2 节。
+使用同一个数据库再次启动，以采集对已持久化数据的读取。把 agent 选项中的 `config-output-dir` 换成 `config-merge-dir`，trace 目录保持不变，其余命令不变。启动后执行读取操作，再用 `Ctrl+C` 停止。
 
-工具用法见 [GraalVM tracing agent 文档](https://www.graalvm.org/latest/reference-manual/native-image/metadata/AutomaticMetadataCollection/)；JVM AOT 采集步骤见源码中的 `bootstrap/README-AOT.md`。
+检查 `$NACOS_NATIVE_WORK/trace` 中生成的 JSON 文件，把确认保留的条目复制到 `$NACOS_NATIVE_WORK/metadata`。如果那里已有同名文件，请合并条目，不要直接覆盖。然后返回第 2.2 节。
+
+工具用法见 [GraalVM tracing agent 文档](https://www.graalvm.org/latest/reference-manual/native-image/metadata/AutomaticMetadataCollection/)；JVM AOT 采集的细节见源码中的 `bootstrap/README-AOT.md`。
