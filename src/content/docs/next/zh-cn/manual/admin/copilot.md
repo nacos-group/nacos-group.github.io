@@ -23,11 +23,11 @@ Copilot 在控制台部署中默认启用，并且需要至少一个可路由的
 连接在部署配置中通过 `nacos.copilot.connections.<name>` 前缀声明：
 
 ```properties
-nacos.copilot.connections.prod-qwen.providerId=dashscope
-nacos.copilot.connections.prod-qwen.model=qwen-max
-nacos.copilot.connections.prod-qwen.apiKey=<api-key>
-nacos.copilot.connections.prod-qwen.displayName=Production Qwen
-nacos.copilot.selectedConnection=prod-qwen
+nacos.copilot.connections.prodqwen.providerId=dashscope
+nacos.copilot.connections.prodqwen.model=qwen-max
+nacos.copilot.connections.prodqwen.apiKey=<api-key>
+nacos.copilot.connections.prodqwen.displayName=Production Qwen
+nacos.copilot.selectedConnection=prodqwen
 ```
 
 | 字段 | 必填 | 说明 |
@@ -43,14 +43,39 @@ nacos.copilot.selectedConnection=prod-qwen
 | `enableThinking` | 否 | 传给模型客户端的 thinking 模式偏好。 |
 | `options` | 否 | 提供方特有参数。 |
 
-### 2.1 连接名
+### 2.1 连接 ID
 
-- 连接名按 Spring 的配置键规则解析：`Prod-Qwen`、`PROD-QWEN` 与 `prod-qwen` 是同一个连接，`nacos.copilot.selectedConnection` 在合并、查找和选择前会去除首尾空白并转小写。连接名是单个配置键元素；含点号或非 ASCII 字符的声明 Spring 无法解析，会被忽略。下划线不是连接名分隔符：`prod_qwen` 会被解析为另一个连接 `prodqwen`。
-- 同一连接以多种拼写声明时，各拼写属于同一块配置，字段合并到同一个连接，不会按拼写择一，也不会丢弃其他拼写的字段。
-- 连接字段按 Spring 的优先级解析：JVM 系统属性高于环境变量，环境变量高于配置文件。环境变量把点号和连字符换成下划线，例如 `NACOS_COPILOT_CONNECTIONS_PROD_QWEN_MODEL`、`NACOS_COPILOT_CONNECTIONS_PROD_QWEN_API_KEY`；高优先级的显式空值会阻止更低优先级取值。该规则只作用于配置键，模型、凭据等取值按原样使用。
-- 部署侧连接按归一化名称整体替换同名的低优先级连接，不继承其字段。
+连接 ID 直接来自 `nacos.copilot.connections.<name>` 中的单个 `<name>` 配置键元素，不是 UUID，也不需要额外的 ID 配置项。去除首尾空白后，声明名仅接受 ASCII 字母、数字、`-` 和 `_`，且至少包含一个字母或数字；点号、内部空白和非 ASCII 字符不合法。后端共享的 `CopilotConnectionIdUtil` 统一执行归一化：去除首尾空白，按 `Locale.ROOT` 转小写，再移除 `-` 与 `_`。所得 canonical ID 只含小写 ASCII 字母和数字；`Prod-Qwen`、`prod-qwen`、`prod_qwen` 与 `prodqwen` 是同一个连接，ID 均为 `prodqwen`。建议配置键和选择值直接使用 canonical ID，并通过独立的 `displayName` 设置易读的展示名。
 
-### 2.2 校验
+归一化用于后端的连接合并、查找、路由与选择，以及 API 的身份字段；UI 提交后端返回的连接 ID，不自行推导。该规则只作用于连接身份，不改变 `model`、`apiKey`、`providerId`、URL 或 `options` 的取值。多连接 ID 尚未发布，因此不提供旧拼写别名或 ID 迁移机制。
+
+**同一 `DEPLOYMENT` 读取器内**，同一 canonical ID 的各字段按 Spring 属性源优先级合并：JVM 系统属性 > 环境变量 > 配置文件。高优先级的显式空值会阻断更低优先级取值。这与**不同读取器之间**的规则不同：部署连接按 canonical ID 整体替换低优先级来源的同 ID 连接，不继承其字段。同一属性源内以多种拼写声明同一字段，并不形成独立的优先级层；请避免这种重复声明。
+
+| 声明示例 | 结果 |
+| --- | --- |
+| `Prod-Qwen`、`prod-qwen`、`prod_qwen`、`prodqwen` | 大小写和标点差异归一化为同一个 ID `prodqwen`，不是四个连接。 |
+| 文件声明 `prodqwen.model=qwen-max` 和 `prodqwen.apiKey=<key>`，环境变量声明 `NACOS_COPILOT_CONNECTIONS_PRODQWEN_MODEL=qwen-turbo` | 一个 `prodqwen` 连接；环境变量覆盖模型，文件中的密钥保留。文件键均省略了共同前缀 `nacos.copilot.connections.`。 |
+| `a-bc` 与 `ab-c` | 均归一化为 `abc`，发生 ID 碰撞，不能作为独立连接共存。 |
+| `prodqwen` 与 `backupqwen` | canonical ID 不同，可作为两个独立连接共存。 |
+
+更新同一连接的模型或密钥时保持 ID 不变；新增独立连接必须使用不同的 canonical ID。真正重命名为另一 canonical ID 时，需要同步更新选择并移除旧声明；删除配置项及环境变量变更仍遵循[第 4 节的重启规则](#4-配置优先级与刷新)，不是自动迁移。
+
+### 2.2 环境变量配置
+
+Spring 的环境变量拼写规则是：点号替换为下划线，移除连字符，再转大写。建议使用仅含小写字母和数字的 canonical ID，例如 `prodqwen`。以下配置可仅通过环境变量声明连接，无需配置文件：
+
+```text
+NACOS_COPILOT_CONNECTIONS_PRODQWEN_PROVIDERID=dashscope
+NACOS_COPILOT_CONNECTIONS_PRODQWEN_MODEL=qwen-turbo
+NACOS_COPILOT_CONNECTIONS_PRODQWEN_APIKEY=<key>
+NACOS_COPILOT_SELECTEDCONNECTION=prodqwen
+```
+
+连接字段使用 `NACOS_COPILOT_CONNECTIONS_PRODQWEN_` 前缀；`apiKey` 对应 `APIKEY`，不是 `API_KEY`。选择是独立的全局配置项 `NACOS_COPILOT_SELECTEDCONNECTION`。
+
+`NACOS_COPILOT_CONNECTIONS_PROD_QWEN_*` 在环境变量枚举中对应路径 `prod.qwen`，不是单个连接名 `prod-qwen`。它可以覆盖配置文件中已知的 `prod-qwen` 前缀，但不推荐用于仅靠环境变量声明连接。后端不会拼接路径元素或猜测连接名；请使用上面的 `PRODQWEN` 写法。
+
+### 2.3 校验
 
 每个连接都会在加载期校验：`providerId` 与 `model` 必填，提供方前缀必须可解析，显式 `baseUrl` 必须通过 HTTPS 与公网地址检查。校验失败的连接会被标记为不可用并附带诊断原因，其他连接继续提供服务。
 
@@ -79,6 +104,8 @@ merged 部署中，配置文件新增或修改的项无需重启即可刷新 Cop
 控制台设置页会列出所有连接及其来源（`部署配置` 或 `旧版配置`）、模型、可用性，以及在密钥来自进程环境时显示 `密钥来自环境变量` 标记；同时显示当前实际使用的连接，并保存提交的选择。只有存在、已启用且可用的连接才能被选中，否则保存请求会被拒绝。校验依据上一次刷新得到的连接表，因此在废弃区填入的密钥需要先保存，legacy 连接才能被选中。保存会等待同步刷新，包括模型校验、显式 `baseUrl` 的 DNS 查询，以及已配置 Studio 的初始化。Step5 异步保存/校验仍未落地；当前状态字段继续使用 `available` 与 `unavailableReason`。选择 `自动` 会清除已存选择，回到默认选择顺序；已存选择无法继续服务时，表单一律回退到 `自动`。
 
 部署配置优先于已存选择。设置了 `nacos.copilot.selectedConnection` 时，从控制台保存的连接（或 `自动`）会写入配置，但不会改变当前使用的连接。页面会显示提示并指出部署配置指定的连接；API 通过 `effectiveSelectedConnection` 和 `selectedConnectionSource` 返回生效选择及其来源：部署配置声明时为 `DEPLOYMENT`，已存值生效时为 `STORED`，没有配置任何选择时为 `NONE`。移除该部署项并重启节点后，已存选择才会生效。
+
+Console API 的合法 `selectedConnection`、`effectiveSelectedConnection` 及 `activeConnection`、`connections[].name` 返回 canonical ID。部署或存储中的非法非空选择保留原值及来源用于诊断，并告警回退；它不是 `自动` 清除，也不是可路由 ID。UI 直接提交后端 ID，`displayName` 仅用于展示。GET 将合法已存选择归一化后返回，不会重写文档；无关补丁保留原始已存声明。提交非空选择时校验 ID 语法并保存 canonical ID；空串或纯空白为 `自动` 持久化 JSON `null` 清除声明。省略字段或提交 JSON `null` 保留已存选择。语法非法或连接不存在、被禁用、不可用时返回 HTTP 400。
 
 已存文档无法读取或不是合法 JSON 对象时，读取接口返回 HTTP 503 / `SERVER_ERROR`，不返回凭证细节或虚构默认值；JSON 后的多余内容也会被拒绝。保存遇到同样的文档时，会在写入前拒绝请求。
 

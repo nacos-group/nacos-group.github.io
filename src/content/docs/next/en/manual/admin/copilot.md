@@ -23,11 +23,11 @@ When no connection is routable, Copilot stays unavailable instead of failing ind
 Connections are declared under the `nacos.copilot.connections.<name>` prefix in the deployment configuration:
 
 ```properties
-nacos.copilot.connections.prod-qwen.providerId=dashscope
-nacos.copilot.connections.prod-qwen.model=qwen-max
-nacos.copilot.connections.prod-qwen.apiKey=<api-key>
-nacos.copilot.connections.prod-qwen.displayName=Production Qwen
-nacos.copilot.selectedConnection=prod-qwen
+nacos.copilot.connections.prodqwen.providerId=dashscope
+nacos.copilot.connections.prodqwen.model=qwen-max
+nacos.copilot.connections.prodqwen.apiKey=<api-key>
+nacos.copilot.connections.prodqwen.displayName=Production Qwen
+nacos.copilot.selectedConnection=prodqwen
 ```
 
 | Field | Required | Description |
@@ -43,14 +43,39 @@ nacos.copilot.selectedConnection=prod-qwen
 | `enableThinking` | No | Provider thinking-mode preference passed to the model client. |
 | `options` | No | Provider-specific options. |
 
-### 2.1 Connection names
+### 2.1 Connection IDs
 
-- Names follow Spring's configuration-key rules: `Prod-Qwen`, `PROD-QWEN`, and `prod-qwen` identify the same connection, and `nacos.copilot.selectedConnection` is trimmed and lower-cased before merging, lookup, and selection. A name is one configuration-key element; declarations containing dots or non-ASCII characters cannot be resolved by Spring and are ignored. An underscore is not a name separator: `prod_qwen` resolves to a separate connection named `prodqwen`.
-- When one connection is declared under several spellings, the spellings belong to the same configuration block and their fields merge into one connection; no spelling is selected over another and no spelling's fields are dropped.
-- Connection fields follow Spring's precedence: JVM system properties over environment variables, and environment variables over property files. The environment-variable spelling replaces dots and hyphens with underscores, for example `NACOS_COPILOT_CONNECTIONS_PROD_QWEN_MODEL` and `NACOS_COPILOT_CONNECTIONS_PROD_QWEN_API_KEY`; an explicit empty value at higher precedence blocks lower values. This applies to keys only; model, credential, and selection values are used verbatim.
-- A deployment connection replaces the entire lower-source connection with the same normalized name; it does not inherit its fields.
+A connection ID comes directly from the single `<name>` configuration-key segment in `nacos.copilot.connections.<name>`. It is not a UUID and requires no additional ID setting. After trimming leading and trailing whitespace, a declared name accepts only ASCII letters, digits, `-`, and `_`, with at least one letter or digit; dots, internal whitespace, and non-ASCII characters are invalid. The shared backend `CopilotConnectionIdUtil` normalizes IDs consistently: trim leading and trailing whitespace, lowercase with `Locale.ROOT`, then remove `-` and `_`. The resulting canonical ID contains only lowercase ASCII letters and digits. `Prod-Qwen`, `prod-qwen`, `prod_qwen`, and `prodqwen` identify the same connection, whose ID is `prodqwen`. Use the canonical ID directly in configuration keys and selection values, and set a separate `displayName` for a readable label.
 
-### 2.2 Validation
+Normalization applies to backend connection merging, lookup, routing, selection, and API identity fields. The UI submits the connection ID returned by the backend rather than deriving one itself. This rule affects connection identity only: `model`, `apiKey`, `providerId`, URLs, and `options` values are unchanged. Multi-connection IDs have not been released, so there are no aliases for old spellings or an ID migration mechanism.
+
+**Within the same `DEPLOYMENT` reader**, fields for the same canonical ID merge according to Spring property-source precedence: JVM system properties > environment variables > configuration files. An explicit empty value at higher precedence blocks lower values. This differs from the rule **across readers**: a deployment connection replaces the complete lower-priority connection with the same canonical ID, without inheriting its fields. Declaring the same field under multiple spellings within one property source does not create separate priority levels; avoid such duplicate declarations.
+
+| Example declarations | Result |
+| --- | --- |
+| `Prod-Qwen`, `prod-qwen`, `prod_qwen`, `prodqwen` | Case and punctuation differences normalize to one ID, `prodqwen`, not four connections. |
+| A file declares `prodqwen.model=qwen-max` and `prodqwen.apiKey=<key>`; the environment declares `NACOS_COPILOT_CONNECTIONS_PRODQWEN_MODEL=qwen-turbo` | One `prodqwen` connection: the environment overrides the model, while the file's key remains. File keys omit the shared `nacos.copilot.connections.` prefix. |
+| `a-bc` and `ab-c` | Both normalize to `abc`: an ID collision, not independent connections that can coexist. |
+| `prodqwen` and `backupqwen` | Distinct canonical IDs allow two independent connections to coexist. |
+
+Keep the ID when updating a connection's model or key. A new independent connection must use a distinct canonical ID. A genuine rename to another canonical ID requires updating the selection and removing the old declaration; configuration deletions and environment changes still follow the [restart rules in section 4](#4-configuration-precedence-and-refresh), rather than an automatic migration.
+
+### 2.2 Environment configuration
+
+Spring's environment-variable spelling replaces dots with underscores, removes dashes, and uppercases the result. Use a canonical ID containing only lowercase letters and digits, such as `prodqwen`. The following declares a connection entirely through environment variables, without a configuration file:
+
+```text
+NACOS_COPILOT_CONNECTIONS_PRODQWEN_PROVIDERID=dashscope
+NACOS_COPILOT_CONNECTIONS_PRODQWEN_MODEL=qwen-turbo
+NACOS_COPILOT_CONNECTIONS_PRODQWEN_APIKEY=<key>
+NACOS_COPILOT_SELECTEDCONNECTION=prodqwen
+```
+
+Connection fields use the `NACOS_COPILOT_CONNECTIONS_PRODQWEN_` prefix; `apiKey` maps to `APIKEY`, not `API_KEY`. Selection is a separate global setting, `NACOS_COPILOT_SELECTEDCONNECTION`.
+
+Environment-variable enumeration maps `NACOS_COPILOT_CONNECTIONS_PROD_QWEN_*` to the path `prod.qwen`, not the single connection name `prod-qwen`. It can override a known `prod-qwen` prefix from a configuration file, but is not recommended for an environment-only connection declaration. The backend does not join path segments or guess connection names; use the `PRODQWEN` spelling above.
+
+### 2.3 Validation
 
 Every connection is validated at load time. `providerId` and `model` are required. The provider prefix must be resolvable, and an explicit `baseUrl` must pass the HTTPS and public-address check. A connection that fails validation is marked unavailable with its diagnostic reason, while other connections keep serving.
 
@@ -79,6 +104,8 @@ Refresh is per node. Saving through one console does not implicitly refresh othe
 The console Settings page lists every connection with its source (`Deployment config` or `Legacy config`), model, availability, and — when the key comes from the process environment — a `Key from environment` badge, shows the connection currently in use, and stores the selection you submit. Only an existing, enabled, and available connection can be selected; the save request is rejected otherwise. The check uses the connection table from the last refresh, so a key typed into the deprecated section must be saved before the legacy connection can be selected. A save waits for synchronous refresh, including model validation, DNS lookup for an explicit `baseUrl`, and Studio initialization when configured. Step5 asynchronous save/validation is still pending; the current status fields remain `available` and `unavailableReason`. `Automatic` clears the stored selection so the default order applies, and a stored selection that can no longer serve requests falls back to `Automatic` in the form.
 
 Deployment configuration wins over the stored selection. When `nacos.copilot.selectedConnection` is set, a connection saved through the console — or `Automatic` — is persisted but does not change the active connection. The page shows a notice naming the deployment-selected connection, and the API reports `effectiveSelectedConnection` with `selectedConnectionSource`: `DEPLOYMENT` when the deployment declares the selection, `STORED` when the stored value is effective, and `NONE` when no selection is configured. Remove the deployment setting and restart the node to let the stored selection take effect.
+
+The Console API returns canonical IDs for valid `selectedConnection` and `effectiveSelectedConnection` values, and for `activeConnection` and `connections[].name`. A malformed non-blank deployment or stored selection is retained for diagnostics, keeps its source, and falls back with a warning; it is not an `Automatic` clear or a routable ID. The UI submits the backend ID directly; `displayName` is only a label. GET canonicalizes a valid stored selection without rewriting the document; unrelated patches preserve its raw declaration. Submitting a non-blank selection validates the ID syntax and stores the canonical ID; empty or whitespace-only strings persist a JSON `null` clear for `Automatic`. Omission or JSON `null` keeps the stored selection. Invalid syntax or a missing, disabled, or unavailable connection returns HTTP 400.
 
 Reading an unreadable or invalid stored JSON object returns HTTP 503 / `SERVER_ERROR`, without credential details or fabricated defaults; trailing content is rejected. Saving rejects the same stored document before writing.
 

@@ -9010,6 +9010,8 @@ Copilot-related APIs provide configuration retrieval and saving, Prompt debuggin
 
 Get the current Copilot configuration. The response contains the stored editable fields, the sanitized model connection list, and the connection currently routed for Copilot. The stored api key is always masked, and no connection entry contains a credential. Legacy credentials use deployment > stored > `COPILOT_API_KEY`; a clear at the highest declaring source blocks lower sources, and a stored clear cannot erase a deployment key. Without real legacy declarations, no synthetic `LEGACY` connection is returned.
 
+Valid selections in `selectedConnection` and `effectiveSelectedConnection`, and IDs in `activeConnection` and `connections[].name`, use canonical IDs: trim leading and trailing whitespace, lowercase with `Locale.ROOT`, then remove `-` and `_`, leaving only lowercase ASCII letters and digits. A malformed non-blank deployment or stored selection is retained for diagnostics with its source and falls back with a warning, rather than becoming an `Automatic` clear or a routable ID. For example, `Prod-Qwen`, `prod-qwen`, `prod_qwen`, and `prodqwen` all identify `prodqwen`. The shared backend `CopilotConnectionIdUtil` handles normalization; the UI submits the ID returned by the backend, while `displayName` is a separate display label. GET returns a canonicalized stored selection without rewriting the stored document. See [Copilot connection IDs](../copilot/#21-connection-ids).
+
 Runtime status and refresh are per node: saving through one console does not implicitly refresh another. Nodes need matching provider dependencies and configuration, plus aligned storage server, namespace, and permissions. Deleting a deployment setting requires restart before a stored value can take effect; see [Copilot configuration and refresh](../copilot/#4-configuration-precedence-and-refresh).
 
 #### Since
@@ -9041,12 +9043,12 @@ None
 | data.model | `string` | Stored model identifier used by the deprecated legacy connection. |
 | data.studioUrl | `string` | associated Studio service address. |
 | data.studioProject | `string` | associated Studio project identifier. |
-| data.selectedConnection | `string` | Connection name stored by the console; `null` when the default selection order applies. |
-| data.effectiveSelectedConnection | `string` | Connection name selected after deployment configuration is applied; may differ from `selectedConnection` when the deployment declares its own selection. |
+| data.selectedConnection | `string` | Canonical ID of a valid stored selection, or the unchanged malformed value for diagnostics. GET does not rewrite the document. `null` means no stored selection. |
+| data.effectiveSelectedConnection | `string` | Canonical ID of a valid effective selection, or the unchanged malformed value for diagnostics; may differ from `selectedConnection` when deployment declares a selection. |
 | data.selectedConnectionSource | `string` | Where the effective selection comes from: `DEPLOYMENT` when `nacos.copilot.selectedConnection` is declared in the deployment configuration, `STORED` when the stored console value is effective, `NONE` when no selection is configured. A blank deployment value is a clear: no stored selection stays effective, so the source is `NONE`. |
-| data.activeConnection | `string` | Connection name currently routed for Copilot; `null` when no connection is usable or when Copilot is disabled by `nacos.copilot.enabled=false`. The connection list is still returned while Copilot is disabled. |
+| data.activeConnection | `string` | Canonical ID of the connection currently routed for Copilot; `null` when no connection is usable or when Copilot is disabled by `nacos.copilot.enabled=false`. The connection list is still returned while Copilot is disabled. |
 | data.connections | `Array<CopilotConnectionInfo>` | Model connections known to this node. |
-| data.connections[].name | `string` | Normalized connection name. |
+| data.connections[].name | `string` | Canonical connection ID containing only lowercase ASCII letters and digits, for example `prodqwen`. |
 | data.connections[].providerId | `string` | Model provider identifier. |
 | data.connections[].displayName | `string` | Display name of the connection. |
 | data.connections[].model | `string` | Model identifier used by the connection. |
@@ -9076,13 +9078,13 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
     "model": "qwen-max",
     "studioUrl": "http://127.0.0.1:8080",
     "studioProject": "NacosCopilot",
-    "selectedConnection": "prod-qwen",
-    "effectiveSelectedConnection": "prod-qwen",
+    "selectedConnection": "prodqwen",
+    "effectiveSelectedConnection": "prodqwen",
     "selectedConnectionSource": "STORED",
-    "activeConnection": "prod-qwen",
+    "activeConnection": "prodqwen",
     "connections": [
       {
-        "name": "prod-qwen",
+        "name": "prodqwen",
         "providerId": "dashscope",
         "displayName": "Production Qwen",
         "model": "qwen-max",
@@ -9103,7 +9105,7 @@ An unreadable or invalid stored JSON object returns HTTP 503 / `SERVER_ERROR`, w
 
 #### Description
 
-Create or update the Copilot configuration. Only `apiKey`, `model`, `studioUrl`, `studioProject`, and `selectedConnection` are processed; other fields, including `enabled` and `defaultNamespace`, are ignored. Only submitted fields are patched; omitted fields and stored JSON `null` clear declarations are preserved, without backfilling deployment values or defaults. The deprecated `apiKey` and `model` remain editable even without a runtime `LEGACY` connection; prefer `nacos.copilot.connections.*` for new deployments.
+Create or update the Copilot configuration. Only `apiKey`, `model`, `studioUrl`, `studioProject`, and `selectedConnection` are processed; other fields, including `enabled` and `defaultNamespace`, are ignored. Only submitted fields are patched; omitted fields and stored JSON `null` clear declarations are preserved, without backfilling deployment values or defaults. Unrelated patches that omit `selectedConnection` preserve its raw stored declaration rather than rewriting it to the canonical ID returned by GET. The deprecated `apiKey` and `model` remain editable even without a runtime `LEGACY` connection; prefer `nacos.copilot.connections.*` for new deployments.
 
 The save validates, reads the stored document, persists with an MD5 conditional-update guard or a guarded first create, then resolves and atomically activates the new snapshot. Local and remote conflicts re-read and re-apply the patch. A read failure before persistence rejects the save without writing; a failed persist leaves runtime state unchanged. A runtime activation exception returns HTTP 500 / `SERVER_ERROR` with "stored but not activated" and a sanitized reason: the document is stored, but this node keeps its previous snapshot until another refresh. A rare local read failure after persistence remains a deferred gap, logged without compensation or a new state protocol.
 
@@ -9135,7 +9137,7 @@ A user identity with the corresponding `namespace write` permission is required.
 | `model` | `string` | No | Model identifier used by the deprecated legacy connection. If omitted, the existing value is retained. |
 | `studioUrl` | `string` | No | Associated AgentScope Studio service URL. Omission preserves the stored declaration (or absence), without backfilling defaults. |
 | `studioProject` | `string` | No | Associated AgentScope Studio project identifier. Omission preserves the stored declaration (or absence), without backfilling defaults. |
-| `selectedConnection` | `string` | No | Connection name used by routing. Leading and trailing whitespace is trimmed; an empty or whitespace-only string persists a JSON `null` clear declaration for Automatic, preserved by unrelated saves. Deployment selection still takes precedence. A non-empty value must name an existing, enabled, and available connection; the declared connection name is stored, and an unknown, disabled, or unavailable connection is rejected with HTTP 400. If omitted, the stored selection is retained. |
+| `selectedConnection` | `string` | No | Connection ID used by routing. Non-blank values are trimmed, then validated to contain only ASCII letters, digits, `-`, and `_`, with at least one letter or digit; lowercase with `Locale.ROOT` and remove `-` and `_` to store the canonical ID. Empty or whitespace-only strings persist a JSON `null` clear declaration for `Automatic`, preserved by unrelated saves. Omission or JSON `null` keeps the stored selection. Deployment selection still takes precedence. Invalid syntax or a canonicalized ID naming a missing, disabled, or unavailable connection returns HTTP 400. Omitting the field preserves the raw stored selection declaration. |
 
 #### Response Data
 
@@ -9150,7 +9152,7 @@ A user identity with the corresponding `namespace write` permission is required.
 ```shell
 curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X POST 'http://127.0.0.1:8080/v3/console/copilot/config' \
   -H 'Content-Type: application/json' \
-  -d '{"selectedConnection":"prod-qwen","apiKey":"your-api-key","model":"qwen-max","studioUrl":"http://127.0.0.1:8080","studioProject":"NacosCopilot"}'
+  -d '{"selectedConnection":"prodqwen","apiKey":"your-api-key","model":"qwen-max","studioUrl":"http://127.0.0.1:8080","studioProject":"NacosCopilot"}'
 ```
 
 * Response example
