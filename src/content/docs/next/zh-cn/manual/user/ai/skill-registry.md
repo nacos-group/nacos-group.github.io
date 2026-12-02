@@ -269,7 +269,7 @@ Skill 管理提供三层 REST API：
 | **Console API** | 控制台管理操作（需登录认证） | [控制台API - Skills 管理](../../admin/console-api.md#7-skills-管理) |
 | **Admin API** | 集群内部管理接口 | [运维API - AI Skills 管理](../../admin/admin-api.md#7-ai-skills-管理) |
 
-运行时判断 Skill 是否有新版本时，可调用 `GET /v3/client/ai/skills/info` 获取解析后的在线版本令牌和元数据，无需传输 ZIP。版本路由优先级为 `version` > `label` > 服务端维护的 `latest`；令牌变化后，再通过下载接口按精确版本取回完整包，避免轮询整个 ZIP。
+运行时判断 Skill 是否有新版本时，可通过必填参数 `skillName`（Skill 精确名称）调用 `GET /v3/client/ai/skills/info` 获取解析后的在线版本令牌和元数据，无需传输 ZIP。版本路由优先级为 `version` > `label` > 服务端维护的 `latest`；令牌变化后，再通过下载接口按精确版本取回完整包，避免轮询整个 ZIP。
 
 ### 4.3. Java SDK
 

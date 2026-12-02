@@ -2547,6 +2547,8 @@ try {
 
 Get one Skill's runtime metadata without downloading the ZIP package. The resolved `version` field is the current online version token; compare it with the locally cached version and download the exact package only when it changes.
 
+These APIs are available since 3.3.2.
+
 Version routing priority:
 
 1. explicit `version`;

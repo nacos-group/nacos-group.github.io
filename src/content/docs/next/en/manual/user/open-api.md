@@ -642,7 +642,7 @@ The response `version` is the resolved online version token. It is the same valu
 
 ##### Since
 
-`3.3.1`
+`3.3.2`
 
 ##### Request Method
 
@@ -657,7 +657,7 @@ The response `version` is the resolved online version token. It is the same valu
 | Name           | Type       | Required    | Description                              |
 |---------------|----------|-------|-----------------------------------|
 | `namespaceId` | `string` | No     | Namespace ID, default is `public` |
-| `name`        | `string` | **Yes** | Skill name                        |
+| `skillName`   | `string` | **Yes** | Skill name (exact match)          |
 | `version`     | `string` | No     | Exact online Skill version        |
 | `label`       | `string` | No     | Skill label, for example `latest` or `stable` |
 
@@ -682,17 +682,17 @@ The response `version` is the resolved online version token. It is the same valu
 ```shell
 curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
   --data-urlencode 'namespaceId=public' \
-  --data-urlencode 'name=my-skill'
+  --data-urlencode 'skillName=my-skill'
 ```
 
 Query a specific version, or query by label:
 
 ```shell
 curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
-  --data-urlencode 'name=my-skill' --data-urlencode 'version=1.1.0'
+  --data-urlencode 'skillName=my-skill' --data-urlencode 'version=1.1.0'
 
 curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
-  --data-urlencode 'name=my-skill' --data-urlencode 'label=stable'
+  --data-urlencode 'skillName=my-skill' --data-urlencode 'label=stable'
 ```
 
 * Response example
@@ -723,7 +723,9 @@ curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
 }
 ```
 
-A missing Skill, or an unknown `version`/`label`, returns `404` with business error code `20004`. A missing `name` returns `400` with `PARAMETER_MISSING`, and an invalid Skill name returns `400` with `PARAMETER_VALIDATE_ERROR`. This endpoint never returns a ZIP body and does not increment the download count.
+A missing Skill, or an unknown `version`/`label`, returns `404` with business error code `20004`. A missing or blank `skillName` returns `400` with `PARAMETER_MISSING`, and an invalid Skill name returns `400` with `PARAMETER_VALIDATE_ERROR`. This endpoint never returns a ZIP body and does not increment the download count.
+
+The ZIP download endpoint (`GET /v3/client/ai/skills`) keeps its existing `name` parameter.
 
 > **Agent Management API note:** The Agent APIs in sections 3.5–3.11 are the recommended integration path going forward and are planned to gradually replace the existing A2A management APIs. New users and SDKs should prioritize compatibility with these Agent Management APIs instead of adding new dependencies on the legacy A2A APIs. Existing A2A integrations can migrate in line with future release and migration guidance. This describes the evolution of the management APIs and does not mean that the A2A protocol itself is deprecated.
 

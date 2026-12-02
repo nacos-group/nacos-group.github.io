@@ -269,7 +269,7 @@ Skill Registry provides three layers of REST APIs:
 | **Console API** | Console operations (requires login authentication) | [Console API - Skills](../../admin/console-api.md) |
 | **Admin API** | Cluster internal management interface | [Admin API - AI Skills](../../admin/admin-api.md) |
 
-For runtime freshness checks, `GET /v3/client/ai/skills/info` returns the resolved online version token and metadata without transferring the ZIP. Version routing is `version` > `label` > server-managed `latest`. When the token changes, download the exact package with the download API instead of polling the full ZIP.
+For runtime freshness checks, `GET /v3/client/ai/skills/info` queries one Skill by the required `skillName` parameter (exact name) and returns the resolved online version token and metadata without transferring the ZIP. Version routing is `version` > `label` > server-managed `latest`; when the token changes, download the exact package with the download API instead of polling the full ZIP.
 
 ### 4.3. Java SDK
 

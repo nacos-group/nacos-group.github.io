@@ -652,7 +652,7 @@ curl -f -H "accessToken: ${NACOS_ACCESS_TOKEN}" '127.0.0.1:8848/nacos/v3/client/
 
 ##### 起始版本
 
-`3.3.1`
+`3.3.2`
 
 ##### 请求方式
 
@@ -667,7 +667,7 @@ curl -f -H "accessToken: ${NACOS_ACCESS_TOKEN}" '127.0.0.1:8848/nacos/v3/client/
 | 参数名           | 类型       | 必填    | 参数描述                    |
 |---------------|----------|-------|-------------------------|
 | `namespaceId` | `string` | 否     | 命名空间，默认为`public`          |
-| `name`        | `string` | **是** | Skill 名称                |
+| `skillName`   | `string` | **是** | Skill 名称（精确匹配）            |
 | `version`     | `string` | 否     | 在线 Skill 的明确版本号         |
 | `label`       | `string` | 否     | Skill 标签，例如 `latest` 或 `stable` |
 
@@ -692,17 +692,17 @@ curl -f -H "accessToken: ${NACOS_ACCESS_TOKEN}" '127.0.0.1:8848/nacos/v3/client/
 ```shell
 curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
   --data-urlencode 'namespaceId=public' \
-  --data-urlencode 'name=my-skill'
+  --data-urlencode 'skillName=my-skill'
 ```
 
 按明确版本或按 label 查询：
 
 ```shell
 curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
-  --data-urlencode 'name=my-skill' --data-urlencode 'version=1.1.0'
+  --data-urlencode 'skillName=my-skill' --data-urlencode 'version=1.1.0'
 
 curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
-  --data-urlencode 'name=my-skill' --data-urlencode 'label=stable'
+  --data-urlencode 'skillName=my-skill' --data-urlencode 'label=stable'
 ```
 
 同时传入 `version` 和 `label` 时，`version` 优先。
@@ -735,7 +735,9 @@ curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
 }
 ```
 
-Skill 不存在，或 `version`/`label` 无法解析时，返回 `404` 和业务错误码 `20004`；缺少 `name` 时返回 `400` 和 `PARAMETER_MISSING`，Skill 名称非法时返回 `400` 和 `PARAMETER_VALIDATE_ERROR`。该接口不返回 ZIP 主体，也不增加下载计数。
+Skill 不存在，或 `version`/`label` 无法解析时，返回 `404` 和业务错误码 `20004`；缺少或为空的 `skillName` 返回 `400` 和 `PARAMETER_MISSING`，Skill 名称非法时返回 `400` 和 `PARAMETER_VALIDATE_ERROR`。该接口不返回 ZIP 主体，也不增加下载计数。
+
+ZIP 下载接口（`GET /v3/client/ai/skills`）仍使用原有的 `name` 参数。
 
 > **Agent 管理 API 说明：** 以下 Agent API（3.5～3.11）是后续推荐的统一集成方向，未来将逐步替代现有 A2A 管理 API。新接入的用户和 SDK 应优先对接并兼容这些 Agent 管理 API，避免为新集成继续依赖旧 A2A API；已有 A2A 集成可依据后续版本发布和迁移说明逐步切换。这里描述的是管理 API 的演进，不表示 A2A 协议本身已废弃。
 
