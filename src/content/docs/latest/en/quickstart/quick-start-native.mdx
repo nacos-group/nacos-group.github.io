@@ -4,7 +4,6 @@ keywords: [Nacos, Native Image, GraalVM, Quick Start]
 description: Build and run Native Image from Nacos 3.3.0 sources, with plugin, database, and runtime configuration.
 sidebar:
     order: 4
-    hidden: true
 ---
 
 # Nacos Native Quick Start
@@ -202,31 +201,46 @@ Retain companion native libraries, configuration, and the AOT structural manifes
 
 ## Appendix: Collect Missing Native Metadata
 
-When the selected plugins or drivers need additional metadata, use the GraalVM tracing agent to run a JVM application temporarily and record reflection, JNI, and resource access required for Native compilation. Stop the JVM when collection finishes, then return to section 2.2 to build Native.
+When the selected plugins or drivers need additional metadata, run the JVM AOT application under the GraalVM tracing agent to record the reflection, JNI, and resource access that Native compilation needs. The trace must come from the same AOT code that the Native build compiles, so the structural settings must match your build. Stop the JVM when collection finishes, then return to section 2.2 to build Native.
 
-Complete the build environment, work directory, and plugin preparation in sections 1 and 2.1. From the source root, create a JVM package for tracing:
+Complete the build environment, work directory, and plugin preparation in sections 1 and 2.1 first. Run the commands below from the source root. The first step installs the modules and generates the AOT output without compiling Native:
 
 ```bash
 mvn -B '-Prelease-nacos,!dev' clean install -DskipTests
-mkdir -p "$NACOS_NATIVE_WORK/jvm"
-tar -xzf "distribution/target/nacos-server-${NACOS_VERSION}.tar.gz" -C "$NACOS_NATIVE_WORK/jvm"
+mvn -B '-Pnative,!dev' -pl bootstrap package -DskipNativeBuild=true \
+  -Dnacos.native.config="$NACOS_NATIVE_WORK/build.properties" \
+  -Dnacos.native.metadata="$NACOS_NATIVE_WORK/metadata" \
+  -Dnacos.native.plugins="$NACOS_NATIVE_WORK/plugins" \
+  -Dnacos.native.deployment=merged \
+  -Dnacos.native.standalone=true
 ```
 
-Tracing requires a running Nacos instance. Follow sections 3.1 and 3.2 to prepare a separate test database and authentication credentials, and set them in `$NACOS_NATIVE_WORK/jvm/nacos/conf/application.properties`. Keep the database type, plugins, and feature switches consistent with the intended Native build. Then start tracing:
+This writes `bootstrap/target/native/classpath.args`, which lists the same classpath as the Native build.
+
+Create a separate Nacos home for tracing and copy the default configuration into it:
+
+```bash
+mkdir -p "$NACOS_NATIVE_WORK/trace-home"
+cp -r distribution/conf "$NACOS_NATIVE_WORK/trace-home/"
+```
+
+Set the database and authentication in `$NACOS_NATIVE_WORK/trace-home/conf/application.properties` as described in sections 3.1 and 3.2, using a disposable test database. Keep the database type, plugins, and feature switches consistent with the intended Native build.
+
+Start the traced application with the GraalVM JDK from section 1. The trace directory must not exist yet:
 
 ```bash
 "$JAVA_HOME/bin/java" \
-  "-agentlib:native-image-agent=config-output-dir=$NACOS_NATIVE_WORK/metadata" \
-  -Dnacos.standalone=true -Dnacos.deployment.type=merged \
-  "-Dnacos.home=$NACOS_NATIVE_WORK/jvm/nacos" \
-  "-Dloader.path=$NACOS_NATIVE_WORK/jvm/nacos/plugins,$NACOS_NATIVE_WORK/plugins" \
-  -jar "$NACOS_NATIVE_WORK/jvm/nacos/target/nacos-server.jar" \
-  "--spring.config.additional-location=file:$NACOS_NATIVE_WORK/jvm/nacos/conf/" \
-  "--logging.config=$NACOS_NATIVE_WORK/jvm/nacos/conf/nacos-logback.xml"
+  "-agentlib:native-image-agent=config-output-dir=$NACOS_NATIVE_WORK/trace" \
+  -Dspring.aot.enabled=true -Dnacos.standalone=true -Dnacos.deployment.type=merged \
+  -Dnacos.home="$NACOS_NATIVE_WORK/trace-home" \
+  -Dspring.config.additional-location="file:$NACOS_NATIVE_WORK/trace-home/conf/" \
+  @bootstrap/target/native/classpath.args com.alibaba.nacos.bootstrap.NacosBootstrap
 ```
 
-Once the test JVM starts, use another terminal to follow the [verification steps in the standard quick start](./quick-start.mdx#3-verify-nacos-service-started-successfully): initialize a test account and exercise login, configuration, and service operations. Use an SDK for the gRPC calls you need, and exercise any enabled AI or custom plugin features. These operations let the agent record the paths used by the application.
+Wait until the server has finished starting. Then, in another terminal, follow the [verification steps in the standard quick start](./quick-start.mdx#3-verify-nacos-service-started-successfully): initialize a test account and exercise login, configuration, and service operations. Use an SDK for the gRPC calls you need, and exercise any enabled AI or custom plugin features. These operations let the agent record the paths the application uses. Stop the JVM gracefully with `Ctrl+C`.
 
-Stop the tracing process gracefully with `Ctrl+C`. Replace `config-output-dir` with `config-merge-dir` in the command, retain the test data, and restart to exercise reads and merge the additional paths. Stop the process again, review the generated metadata, then return to section 2.2.
+Start again with the same database to record reads of the persisted data. Replace `config-output-dir` with `config-merge-dir` in the agent option, keep the same trace directory, and leave the rest of the command unchanged. Exercise the reads, then stop with `Ctrl+C`.
 
-See the [GraalVM tracing agent documentation](https://www.graalvm.org/latest/reference-manual/native-image/metadata/AutomaticMetadataCollection/) for tool usage, and `bootstrap/README-AOT.md` in the source tree for JVM AOT tracing instructions.
+Review the JSON files in `$NACOS_NATIVE_WORK/trace`, and copy the entries you keep into `$NACOS_NATIVE_WORK/metadata`. If a file with the same name already exists there, merge its entries instead of overwriting it. Then return to section 2.2.
+
+For tool usage, see the [GraalVM tracing agent documentation](https://www.graalvm.org/latest/reference-manual/native-image/metadata/AutomaticMetadataCollection/). For JVM AOT tracing details, see `bootstrap/README-AOT.md` in the source tree.
