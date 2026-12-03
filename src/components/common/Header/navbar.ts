@@ -69,13 +69,4 @@ export default [
     target: "_blank",
     route: "http://console.nacos.io/index.html",
   },
-  {
-    label: "专家答疑",
-    translations: {
-      en: "FAQ",
-    },
-    trigger: "click",
-    target: "_self",
-    route: "/blog/wuyi-intro/",
-  },
 ];
