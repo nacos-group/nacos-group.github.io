@@ -51,11 +51,11 @@ sidebar:
 
 ### 从 Github 上下载源码方式
 
+从 [GitHub Releases](https://github.com/alibaba/nacos/releases) 下载要部署的 Nacos 2.x 版本的源码压缩包。解压后，在包含 `pom.xml` 的源码根目录执行以下命令。
+
 ```bash
-unzip nacos-source.zip
-cd nacos/
-mvn -Prelease-nacos clean install -U  
-cd nacos/distribution/target/nacos-server-1.3.0/nacos/bin
+mvn -Prelease-nacos clean install -U
+cd distribution/target/nacos-server-*/nacos/bin
 ```
 
 ### 下载编译后压缩包方式
