@@ -9109,7 +9109,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 
 创建或更新 Copilot 配置，仅处理 `apiKey`、`model`、`studioUrl`、`studioProject`、`selectedConnection`；其他字段（包括 `enabled`、`defaultNamespace`）会被忽略。只修改提交的字段；未提交字段和已存 JSON `null` 清除声明会保留，不用部署值或默认值回填。未提交 `selectedConnection` 的无关补丁会保留该字段的原始已存声明，不因 GET 返回 canonical ID 而改写。即使没有运行时 `LEGACY` 连接，废弃的 `apiKey` 与 `model` 仍可编辑；新部署建议改用 `nacos.copilot.connections.*`。
 
-保存依次校验、读取已存文档、以 MD5 条件更新或受保护的首次创建持久化，再解析并原子激活新快照。本地和远程冲突都会重新读取并应用补丁。持久化前读取失败时拒绝保存，不写入；持久化失败时运行状态不变。运行时激活异常返回 HTTP 500 / `SERVER_ERROR`，说明 "stored but not activated" 并附脱敏原因：文档已保存，但当前节点保留上一份快照，直到再次刷新。持久化后本地读取偶发失败仍是延后处理的缺口，只记录日志，不做补偿，也不引入新状态协议。
+保存依次校验、读取已存文档、持久化补丁，再解析并原子激活新快照。已有文档时，本地和远程都以其 MD5 做 CAS 条件更新，冲突时重新读取并应用补丁；文档缺失时首次采用普通创建或更新发布，不保证并发首次发布互不覆盖。持久化前读取失败时拒绝保存，不写入；持久化失败时运行状态不变。运行时激活异常返回 HTTP 500 / `SERVER_ERROR`，说明 "stored but not activated" 并附脱敏原因：文档已保存，但当前节点保留上一份快照，直到再次刷新。持久化后本地读取偶发失败仍是延后处理的缺口，只记录日志，不做补偿，也不引入新状态协议。
 
 `selectedConnection` 依据最近一次配置刷新得到的连接表校验，校验本身不会访问模型提供方。保存会等待同步刷新，包括模型校验、显式 `baseUrl` 的 DNS 查询，以及已配置 Studio 的初始化。Step5 异步保存/校验及 `configValid` 迁移仍未落地；当前 API 保留 `available` 与 `unavailableReason`。为 legacy 连接保存密钥并选中它因此需要分两次请求：先保存密钥，待刷新后的连接表显示该连接可用，再提交选择。清除已存密钥同时保留同一选择是允许的；保存成功后连接不会进入待校验状态，而是由随后的刷新重新评估。
 
