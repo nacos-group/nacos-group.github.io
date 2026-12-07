@@ -626,6 +626,107 @@ curl -f -H "accessToken: ${NACOS_ACCESS_TOKEN}" '127.0.0.1:8848/nacos/v3/client/
 
 A `200` response is a Skill ZIP file (`Content-Type: application/zip`), saved as `my-skill.zip` by this command, without a JSON `Result` wrapper. A `304` response has no body: keep the cached ZIP and do not overwrite it with an empty response. Both responses include `ETag`, `X-Nacos-Skill-Md5`, and `X-Nacos-Skill-Resolved-Version` when the corresponding values are non-empty, for content validation and the resolved version.
 
+#### 3.4.1. Query Skill Metadata
+
+##### Description
+
+Returns the runtime metadata of one online Skill version without transferring the Skill ZIP package. Use the returned `version` token as a lightweight freshness check: when it differs from the locally cached version, download the exact package through [Download Skill](#34-download-skill) with `version=<token>`.
+
+Version routing follows the download API:
+
+1. explicit `version`;
+2. `label`, when `version` is absent;
+3. the server-managed `latest`, when both are absent.
+
+The response `version` is the resolved online version token. It is the same value carried by the `X-Nacos-Skill-Resolved-Version` response header of the download API.
+
+##### Since
+
+`3.3.2`
+
+##### Request Method
+
+`GET`
+
+##### Request URL
+
+`/nacos/v3/client/ai/skills/info`
+
+##### Request Parameters
+
+| Name           | Type       | Required    | Description                              |
+|---------------|----------|-------|-----------------------------------|
+| `namespaceId` | `string` | No     | Namespace ID, default is `public` |
+| `skillName`   | `string` | **Yes** | Skill name (exact match)          |
+| `version`     | `string` | No     | Exact online Skill version        |
+| `label`       | `string` | No     | Skill label, for example `latest` or `stable` |
+
+##### Response Data
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `namespaceId` | `string` | Namespace ID |
+| `name` | `string` | Skill name |
+| `description` | `string` | Skill resource description |
+| `version` | `string` | Resolved online version token |
+| `updateTime` | `long` | Skill metadata update time in milliseconds |
+| `enable` | `boolean` | Whether the Skill is enabled |
+| `labels` | `map<string, string>` | Label-to-version mapping, for example `{"latest":"1.2.0","stable":"1.1.0"}` |
+| `frontMatter` | `map<string, string>` | Front matter parsed from the display version's `SKILL.md`; null when the requested version is not the display version or the metadata is unavailable |
+| `frontMatterTruncated` | `boolean` | Whether custom front matter fields were omitted or shortened; null when `frontMatter` is unavailable |
+
+##### Examples
+
+* Request example
+
+```shell
+curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
+  --data-urlencode 'namespaceId=public' \
+  --data-urlencode 'skillName=my-skill'
+```
+
+Query a specific version, or query by label:
+
+```shell
+curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
+  --data-urlencode 'skillName=my-skill' --data-urlencode 'version=1.1.0'
+
+curl -sS -G '127.0.0.1:8848/nacos/v3/client/ai/skills/info' \
+  --data-urlencode 'skillName=my-skill' --data-urlencode 'label=stable'
+```
+
+* Response example
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "namespaceId": "public",
+    "name": "my-skill",
+    "description": "Export a conversation to PDF",
+    "version": "1.2.0",
+    "updateTime": 1761000000000,
+    "enable": true,
+    "labels": {
+      "latest": "1.2.0",
+      "stable": "1.1.0"
+    },
+    "frontMatter": {
+      "name": "my-skill",
+      "description": "Export a conversation to PDF",
+      "version": "1.2.0",
+      "license": "MIT"
+    },
+    "frontMatterTruncated": false
+  }
+}
+```
+
+A missing Skill, or an unknown `version`/`label`, returns `404` with business error code `20004`. A missing or blank `skillName` returns `400` with `PARAMETER_MISSING`, and an invalid Skill name returns `400` with `PARAMETER_VALIDATE_ERROR`. This endpoint never returns a ZIP body and does not increment the download count.
+
+The ZIP download endpoint (`GET /v3/client/ai/skills`) keeps its existing `name` parameter.
+
 > **Agent Management API note:** The Agent APIs in sections 3.5–3.11 are the recommended integration path going forward and are planned to gradually replace the existing A2A management APIs. New users and SDKs should prioritize compatibility with these Agent Management APIs instead of adding new dependencies on the legacy A2A APIs. Existing A2A integrations can migrate in line with future release and migration guidance. This describes the evolution of the management APIs and does not mean that the A2A protocol itself is deprecated.
 
 ### 3.5. Discover Agent

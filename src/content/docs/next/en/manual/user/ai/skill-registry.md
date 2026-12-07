@@ -265,9 +265,11 @@ Skill Registry provides three layers of REST APIs:
 
 | API Layer | Description | Documentation |
 |-----------|-------------|---------------|
-| **Client API** | Client runtime query/download Skills (credentials required by default; anonymous reads require [explicit setup and authorization](../auth.mdx)) | [Client API - Download Skill](../open-api.md) |
+| **Client API** | Client runtime metadata query, ZIP download, and search (credentials required by default; anonymous reads require [explicit setup and authorization](../auth.mdx)) | [Client API - Query Skill Metadata](../open-api.md#341-query-skill-metadata) |
 | **Console API** | Console operations (requires login authentication) | [Console API - Skills](../../admin/console-api.md) |
 | **Admin API** | Cluster internal management interface | [Admin API - AI Skills](../../admin/admin-api.md) |
+
+For runtime freshness checks, `GET /v3/client/ai/skills/info` queries one Skill by the required `skillName` parameter (exact name) and returns the resolved online version token and metadata without transferring the ZIP. Version routing is `version` > `label` > server-managed `latest`; when the token changes, download the exact package with the download API instead of polling the full ZIP.
 
 ### 4.3. Java SDK
 
@@ -275,5 +277,7 @@ Nacos provides two Java SDKs for programmatic Skill management:
 
 | SDK | Use Case | Documentation |
 |-----|----------|---------------|
-| **nacos-client** | Client runtime Skill loading and subscription | [Java SDK - Skill](../java-sdk/usage.md) |
+| **nacos-client** | Client runtime metadata query, Skill loading, and subscription | [Java SDK - Skill](../java-sdk/usage.md#81-query-skill-metadata) |
 | **nacos-maintainer-client** | Operations management (create, publish, online/offline, etc.), suitable for automation and CI/CD | [Maintainer SDK - Skill](../../admin/maintainer-sdk.md) |
+
+`nacos-client` exposes `getSkillInfo`, `getSkillInfoByVersion`, and `getSkillInfoByLabel` for metadata-only queries, plus `downloadSkillZip*` and `subscribeSkill` for package content.
