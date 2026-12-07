@@ -41,11 +41,11 @@ You can get Nacos in two ways.
 
 ### Download source code from Github
 
+Download the source archive for the Nacos 2.x version you want to deploy from [GitHub Releases](https://github.com/alibaba/nacos/releases). Extract it and run the following commands from the source root that contains `pom.xml`.
+
 ```bash
-unzip nacos-source.zip
-cd nacos/
-mvn -Prelease-nacos clean install -U  
-cd nacos/distribution/target/nacos-server-1.3.0/nacos/bin
+mvn -Prelease-nacos clean install -U
+cd distribution/target/nacos-server-*/nacos/bin
 ```
 
 ### Download Compressed Packet after Compilation
