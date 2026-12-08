@@ -9012,7 +9012,11 @@ Copilot 相关 API 提供配置获取/保存、Prompt 调试与优化、Skill �
 
 #### 接口描述
 
-获取当前 Copilot 配置。当前实现从存储配置中复制 `apiKey`、`model`、`studioUrl`、`studioProject`；响应模型同时序列化默认的 `enabled=true` 和 `defaultNamespace=public`。后两项不能通过 11.2 的保存接口修改。
+获取当前 Copilot 配置。返回值包含已保存的可编辑字段、脱敏后的模型连接列表，以及当前实际路由到的连接。已保存的 apiKey 始终以掩码返回，连接列表中不包含任何凭据。旧连接凭据按部署 > 已存 > `COPILOT_API_KEY` 解析；最高声明层的清除阻断更低来源，已存清除不能抹掉部署密钥。没有真实旧配置声明时，不返回虚构的 `LEGACY` 连接。
+
+`selectedConnection`、`effectiveSelectedConnection` 的合法选择及 `activeConnection`、`connections[].name` 的 ID 使用 canonical ID：去除首尾空白，按 `Locale.ROOT` 转小写，再移除 `-` 与 `_`，结果只含小写 ASCII 字母和数字。部署或已存的非法非空选择保留原值及来源用于诊断，并告警回退，不视为 `自动` 清除或可路由 ID。例如 `Prod-Qwen`、`prod-qwen`、`prod_qwen` 与 `prodqwen` 均表示 `prodqwen`。归一化由后端共享的 `CopilotConnectionIdUtil` 完成；UI 直接提交后端返回的 ID，`displayName` 是独立展示名。GET 会将已存选择归一化后返回，但不会重写存储文档。详见 [Copilot 连接 ID](../copilot/#21-连接-id)。
+
+运行状态和刷新只作用于当前节点；一个控制台保存不会隐式刷新另一个。各节点需要相同的 provider 依赖和配置，并对齐存储服务地址、命名空间及权限。删除部署配置项需要重启，之后已存值才能生效；详见 [Copilot 配置优先级与刷新](../copilot/#4-配置优先级与刷新)。
 
 #### 起始版本
 
@@ -9038,13 +9042,26 @@ Copilot 相关 API 提供配置获取/保存、Prompt 调试与优化、Skill �
 
 | 参数名 | 参数类型 | 描述 |
 |--------|----------|------|
-| data | `CopilotProperties` | Copilot 配置。 |
-| data.enabled | `boolean` | Copilot 功能是否启用。 |
-| data.defaultNamespace | `string` | 默认使用的命名空间 ID。 |
-| data.apiKey | `string` | 调用大模型等外部服务的 API Key（脱敏或原文由实现决定）。 |
-| data.model | `string` | 默认使用的模型标识。 |
+| data | `ConsoleCopilotConfig` | Copilot 配置视图。 |
+| data.apiKey | `string` | 已保存 apiKey 的掩码；未保存密钥时为 `null`。保存时原样提交表示保留已存密钥。 |
+| data.model | `string` | 已保存的模型标识，用于已废弃的 legacy 连接。 |
 | data.studioUrl | `string` | 关联的 Studio 服务地址。 |
 | data.studioProject | `string` | 关联的 Studio 项目标识。 |
+| data.selectedConnection | `string` | 合法已存选择的 canonical ID，或保留的非法原值用于诊断。GET 不重写文档；`null` 表示没有已存选择。 |
+| data.effectiveSelectedConnection | `string` | 合法生效选择的 canonical ID，或保留的非法原值用于诊断；当部署配置声明选择时，可能与 `selectedConnection` 不同。 |
+| data.selectedConnectionSource | `string` | 生效选择的来源：部署配置声明了 `nacos.copilot.selectedConnection` 时为 `DEPLOYMENT`，控制台保存值生效时为 `STORED`，未配置选择时为 `NONE`。部署配置的值为空白表示清除，已存选择不再生效，来源为 `NONE`。 |
+| data.activeConnection | `string` | 当前实际路由到的连接的 canonical ID；没有可用连接，或 Copilot 被 `nacos.copilot.enabled=false` 关闭时为 `null`。关闭状态下连接列表仍会返回。 |
+| data.connections | `Array<CopilotConnectionInfo>` | 当前节点已知的模型连接。 |
+| data.connections[].name | `string` | 连接的 canonical ID，仅含小写 ASCII 字母和数字，例如 `prodqwen`。 |
+| data.connections[].providerId | `string` | 模型提供方标识。 |
+| data.connections[].displayName | `string` | 连接展示名。 |
+| data.connections[].model | `string` | 连接使用的模型标识。 |
+| data.connections[].source | `string` | `DEPLOYMENT` 表示来自 `nacos.copilot.connections.*`，`LEGACY` 表示已废弃的 apiKey/model 连接。 |
+| data.connections[].enabled | `boolean` | 连接是否启用。 |
+| data.connections[].available | `boolean` | 连接是否通过加载期校验。 |
+| data.connections[].unavailableReason | `string` | 连接不可用时的诊断原因。 |
+| data.connections[].apiKeyConfigured | `boolean` | 连接是否配置了凭据；凭据本身不会返回。 |
+| data.connections[].actualSource | `string` | 凭据实际生效来源：legacy 连接使用 `COPILOT_API_KEY` 时为 `ENVIRONMENT`，密钥来自部署配置时为 `DEPLOYMENT`，来自控制台保存值时为 `CONSOLE`，没有凭据时为 `null`。只暴露来源，不暴露值。 |
 
 #### 示例
 
@@ -9061,21 +9078,42 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
   "code": 0,
   "message": "success",
   "data": {
-    "enabled": true,
-    "defaultNamespace": "public",
-    "apiKey": "",
-    "model": "qwen-turbo",
-    "studioUrl": null,
-    "studioProject": "NacosCopilot"
+    "apiKey": "qw******ey",
+    "model": "qwen-max",
+    "studioUrl": "http://127.0.0.1:8080",
+    "studioProject": "NacosCopilot",
+    "selectedConnection": "prodqwen",
+    "effectiveSelectedConnection": "prodqwen",
+    "selectedConnectionSource": "STORED",
+    "activeConnection": "prodqwen",
+    "connections": [
+      {
+        "name": "prodqwen",
+        "providerId": "dashscope",
+        "displayName": "Production Qwen",
+        "model": "qwen-max",
+        "source": "DEPLOYMENT",
+        "enabled": true,
+        "available": true,
+        "apiKeyConfigured": true,
+        "actualSource": "DEPLOYMENT"
+      }
+    ]
   }
 }
 ```
+
+已存文档无法读取或不是合法 JSON 对象时，返回 HTTP 503 / `SERVER_ERROR`，不返回凭证细节或虚构默认值。JSON 后有多余内容也视为非法文档，保存时会在写入前拒绝。
 
 ### 11.2. 保存Copilot配置
 
 #### 接口描述
 
-创建或更新 Copilot 配置，仅处理 `apiKey`、`model`、`studioUrl`、`studioProject`。请求模型虽然还暴露 `enabled`、`defaultNamespace`，但当前 Controller 会忽略这两个字段：已有配置保留原值，新配置使用默认值。
+创建或更新 Copilot 配置，仅处理 `apiKey`、`model`、`studioUrl`、`studioProject`、`selectedConnection`；其他字段（包括 `enabled`、`defaultNamespace`）会被忽略。只修改提交的字段；未提交字段和已存 JSON `null` 清除声明会保留，不用部署值或默认值回填。未提交 `selectedConnection` 的无关补丁会保留该字段的原始已存声明，不因 GET 返回 canonical ID 而改写。即使没有运行时 `LEGACY` 连接，废弃的 `apiKey` 与 `model` 仍可编辑；新部署建议改用 `nacos.copilot.connections.*`。
+
+保存依次校验、读取已存文档、持久化补丁，再解析并原子激活新快照。已有文档时，本地和远程都以其 MD5 做 CAS 条件更新，冲突时重新读取并应用补丁；文档缺失时首次采用普通创建或更新发布，不保证并发首次发布互不覆盖。持久化前读取失败时拒绝保存，不写入；持久化失败时运行状态不变。运行时激活异常返回 HTTP 500 / `SERVER_ERROR`，说明 "stored but not activated" 并附脱敏原因：文档已保存，但当前节点保留上一份快照，直到再次刷新。持久化后本地读取偶发失败仍是延后处理的缺口，只记录日志，不做补偿，也不引入新状态协议。
+
+`selectedConnection` 依据最近一次配置刷新得到的连接表校验，校验本身不会访问模型提供方。保存会等待同步刷新，包括模型校验、显式 `baseUrl` 的 DNS 查询，以及已配置 Studio 的初始化。Step5 异步保存/校验及 `configValid` 迁移仍未落地；当前 API 保留 `available` 与 `unavailableReason`。为 legacy 连接保存密钥并选中它因此需要分两次请求：先保存密钥，待刷新后的连接表显示该连接可用，再提交选择。清除已存密钥同时保留同一选择是允许的；保存成功后连接不会进入待校验状态，而是由随后的刷新重新评估。
 
 #### 起始版本
 
@@ -9099,10 +9137,11 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 
 | 参数名 | 类型 | 必填 | 参数描述 |
 |--------|------|------|----------|
-| `apiKey` | `string` | 否 | Copilot 调用模型服务时使用的 API Key；省略时保留已有值或使用默认配置。 |
-| `model` | `string` | 否 | Copilot 使用的模型标识；省略时保留已有值或使用默认配置。 |
-| `studioUrl` | `string` | 否 | 关联的 AgentScope Studio 服务地址；省略时保留已有值或使用默认配置。 |
-| `studioProject` | `string` | 否 | 关联的 AgentScope Studio 项目标识；省略时保留已有值或使用默认配置。 |
+| `apiKey` | `string` | 否 | 已存密钥的三态操作：省略或提交掩码值表示保留已存密钥；提交新值表示替换；提交空字符串表示清除已存密钥，并让 legacy 连接不再回退到 `COPILOT_API_KEY`。没有已存密钥时提交空值是无操作。 |
+| `model` | `string` | 否 | 已废弃的 legacy 连接使用的模型标识；省略时保留已有值。 |
+| `studioUrl` | `string` | 否 | 关联的 AgentScope Studio 服务地址；省略时保留已存声明或缺失状态，不回填默认值。 |
+| `studioProject` | `string` | 否 | 关联的 AgentScope Studio 项目标识；省略时保留已存声明或缺失状态，不回填默认值。 |
+| `selectedConnection` | `string` | 否 | 路由使用的连接 ID。非空值先去除首尾空白，再校验仅含 ASCII 字母、数字、`-`、`_` 且至少有一个字母或数字；按 `Locale.ROOT` 转小写并移除 `-`、`_`，保存 canonical ID。空串或纯空白为 `自动` 保存 JSON `null` 清除声明，保存其他字段时仍保留。省略字段或提交 JSON `null` 保留已存选择。部署选择仍优先生效。语法不合法，或归一化后指向的连接不存在、被禁用或不可用时返回 HTTP 400。省略字段时保留原始已存选择声明。 |
 
 #### 返回数据
 
@@ -9117,7 +9156,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 ```shell
 curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X POST 'http://127.0.0.1:8080/v3/console/copilot/config' \
   -H 'Content-Type: application/json' \
-  -d '{"apiKey":"your-api-key","model":"qwen-turbo","studioUrl":"http://127.0.0.1:8080","studioProject":"NacosCopilot"}'
+  -d '{"selectedConnection":"prodqwen","apiKey":"your-api-key","model":"qwen-max","studioUrl":"http://127.0.0.1:8080","studioProject":"NacosCopilot"}'
 ```
 
 * 返回示例

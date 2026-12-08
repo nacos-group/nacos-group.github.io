@@ -9010,7 +9010,11 @@ Copilot-related APIs provide configuration retrieval and saving, Prompt debuggin
 
 #### Description
 
-Get the current Copilot configuration. The current implementation copies `apiKey`, `model`, `studioUrl`, and `studioProject` from stored configuration. The response model also serializes the defaults `enabled=true` and `defaultNamespace=public`; these two fields cannot be changed through the save operation in 11.2.
+Get the current Copilot configuration. The response contains the stored editable fields, the sanitized model connection list, and the connection currently routed for Copilot. The stored api key is always masked, and no connection entry contains a credential. Legacy credentials use deployment > stored > `COPILOT_API_KEY`; a clear at the highest declaring source blocks lower sources, and a stored clear cannot erase a deployment key. Without real legacy declarations, no synthetic `LEGACY` connection is returned.
+
+Valid selections in `selectedConnection` and `effectiveSelectedConnection`, and IDs in `activeConnection` and `connections[].name`, use canonical IDs: trim leading and trailing whitespace, lowercase with `Locale.ROOT`, then remove `-` and `_`, leaving only lowercase ASCII letters and digits. A malformed non-blank deployment or stored selection is retained for diagnostics with its source and falls back with a warning, rather than becoming an `Automatic` clear or a routable ID. For example, `Prod-Qwen`, `prod-qwen`, `prod_qwen`, and `prodqwen` all identify `prodqwen`. The shared backend `CopilotConnectionIdUtil` handles normalization; the UI submits the ID returned by the backend, while `displayName` is a separate display label. GET returns a canonicalized stored selection without rewriting the stored document. See [Copilot connection IDs](../copilot/#21-connection-ids).
+
+Runtime status and refresh are per node: saving through one console does not implicitly refresh another. Nodes need matching provider dependencies and configuration, plus aligned storage server, namespace, and permissions. Deleting a deployment setting requires restart before a stored value can take effect; see [Copilot configuration and refresh](../copilot/#4-configuration-precedence-and-refresh).
 
 #### Since
 
@@ -9036,13 +9040,26 @@ None
 
 | Name | Type | Description |
 |--------|----------|------|
-| data | `CopilotProperties` | Copilot configuration. |
-| data.enabled | `boolean` | whether the Copilot feature is enabled. |
-| data.defaultNamespace | `string` | default namespace ID. |
-| data.apiKey | `string` | API key used to call external services such as large models. Whether it is masked or returned as raw text depends on the implementation. |
-| data.model | `string` | default model identifier. |
+| data | `ConsoleCopilotConfig` | Copilot configuration view. |
+| data.apiKey | `string` | Masked stored api key; `null` when no key is stored. Save it unchanged to keep the stored key. |
+| data.model | `string` | Stored model identifier used by the deprecated legacy connection. |
 | data.studioUrl | `string` | associated Studio service address. |
 | data.studioProject | `string` | associated Studio project identifier. |
+| data.selectedConnection | `string` | Canonical ID of a valid stored selection, or the unchanged malformed value for diagnostics. GET does not rewrite the document. `null` means no stored selection. |
+| data.effectiveSelectedConnection | `string` | Canonical ID of a valid effective selection, or the unchanged malformed value for diagnostics; may differ from `selectedConnection` when deployment declares a selection. |
+| data.selectedConnectionSource | `string` | Where the effective selection comes from: `DEPLOYMENT` when `nacos.copilot.selectedConnection` is declared in the deployment configuration, `STORED` when the stored console value is effective, `NONE` when no selection is configured. A blank deployment value is a clear: no stored selection stays effective, so the source is `NONE`. |
+| data.activeConnection | `string` | Canonical ID of the connection currently routed for Copilot; `null` when no connection is usable or when Copilot is disabled by `nacos.copilot.enabled=false`. The connection list is still returned while Copilot is disabled. |
+| data.connections | `Array<CopilotConnectionInfo>` | Model connections known to this node. |
+| data.connections[].name | `string` | Canonical connection ID containing only lowercase ASCII letters and digits, for example `prodqwen`. |
+| data.connections[].providerId | `string` | Model provider identifier. |
+| data.connections[].displayName | `string` | Display name of the connection. |
+| data.connections[].model | `string` | Model identifier used by the connection. |
+| data.connections[].source | `string` | `DEPLOYMENT` for `nacos.copilot.connections.*`, `LEGACY` for the deprecated api key/model connection. |
+| data.connections[].enabled | `boolean` | Whether the connection is enabled. |
+| data.connections[].available | `boolean` | Whether the connection passed load-time validation. |
+| data.connections[].unavailableReason | `string` | Diagnostic reason when the connection is unavailable. |
+| data.connections[].apiKeyConfigured | `boolean` | Whether the connection carries a credential; the credential itself is never returned. |
+| data.connections[].actualSource | `string` | Where the effective credential comes from: `ENVIRONMENT` for the legacy connection using `COPILOT_API_KEY`, `DEPLOYMENT` when the key is declared in the deployment configuration, `CONSOLE` when it comes from the stored console value, or `null` when the connection has no credential. Only the source is exposed, never the value. |
 
 #### Examples
 
@@ -9059,21 +9076,42 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
   "code": 0,
   "message": "success",
   "data": {
-    "enabled": true,
-    "defaultNamespace": "public",
-    "apiKey": "",
-    "model": "qwen-turbo",
-    "studioUrl": null,
-    "studioProject": "NacosCopilot"
+    "apiKey": "qw******ey",
+    "model": "qwen-max",
+    "studioUrl": "http://127.0.0.1:8080",
+    "studioProject": "NacosCopilot",
+    "selectedConnection": "prodqwen",
+    "effectiveSelectedConnection": "prodqwen",
+    "selectedConnectionSource": "STORED",
+    "activeConnection": "prodqwen",
+    "connections": [
+      {
+        "name": "prodqwen",
+        "providerId": "dashscope",
+        "displayName": "Production Qwen",
+        "model": "qwen-max",
+        "source": "DEPLOYMENT",
+        "enabled": true,
+        "available": true,
+        "apiKeyConfigured": true,
+        "actualSource": "DEPLOYMENT"
+      }
+    ]
   }
 }
 ```
+
+An unreadable or invalid stored JSON object returns HTTP 503 / `SERVER_ERROR`, without credential details or fabricated defaults. JSON followed by trailing content is also invalid; saving rejects it before writing.
 
 ### 11.2. Save Copilot Configuration
 
 #### Description
 
-Create or update the Copilot configuration. Only `apiKey`, `model`, `studioUrl`, and `studioProject` are processed. Although the request model also exposes `enabled` and `defaultNamespace`, the current controller ignores both fields: existing values are preserved and new configurations use their defaults.
+Create or update the Copilot configuration. Only `apiKey`, `model`, `studioUrl`, `studioProject`, and `selectedConnection` are processed; other fields, including `enabled` and `defaultNamespace`, are ignored. Only submitted fields are patched; omitted fields and stored JSON `null` clear declarations are preserved, without backfilling deployment values or defaults. Unrelated patches that omit `selectedConnection` preserve its raw stored declaration rather than rewriting it to the canonical ID returned by GET. The deprecated `apiKey` and `model` remain editable even without a runtime `LEGACY` connection; prefer `nacos.copilot.connections.*` for new deployments.
+
+The save validates, reads the stored document, persists the patch, then resolves and atomically activates the new snapshot. For an existing document, local and remote saves use its MD5 for a CAS conditional update and re-read/re-apply the patch on conflict. When the document is missing, the first publish uses ordinary create-or-update semantics, with no non-overwrite guarantee for concurrent first publishes. A read failure before persistence rejects the save without writing; a failed persist leaves runtime state unchanged. A runtime activation exception returns HTTP 500 / `SERVER_ERROR` with "stored but not activated" and a sanitized reason: the document is stored, but this node keeps its previous snapshot until another refresh. A rare local read failure after persistence remains a deferred gap, logged without compensation or a new state protocol.
+
+`selectedConnection` is validated against the connection table from the most recent configuration refresh, so the check itself does not contact the provider. The save waits for synchronous refresh, including model validation, DNS lookup for an explicit `baseUrl`, and Studio initialization when configured. Step5 asynchronous save/validation and a `configValid` migration remain pending; the current API retains `available` and `unavailableReason`. Adding a stored key for the legacy connection and selecting that connection therefore takes two requests: save the key first, then the selection once the refreshed table reports the connection as available. Clearing a stored key while keeping the same selection is accepted, and a successful save does not leave the connection in a pending state; it is simply re-evaluated by the refresh that follows.
 
 #### Since
 
@@ -9097,10 +9135,11 @@ A user identity with the corresponding `namespace write` permission is required.
 
 | Name | Type | Required | Description |
 |--------|------|------|----------|
-| `apiKey` | `string` | No | API key used by Copilot to call the model service. If omitted, the existing value or default configuration is retained. |
-| `model` | `string` | No | Model identifier used by Copilot. If omitted, the existing value or default configuration is retained. |
-| `studioUrl` | `string` | No | Associated AgentScope Studio service URL. If omitted, the existing value or default configuration is retained. |
-| `studioProject` | `string` | No | Associated AgentScope Studio project identifier. If omitted, the existing value or default configuration is retained. |
+| `apiKey` | `string` | No | Three-state stored key: omit it or send the masked value to keep the stored key, send a new value to replace it, or send an empty string to clear a stored key and stop the legacy connection from falling back to `COPILOT_API_KEY`. An empty value without a stored key is a no-op. |
+| `model` | `string` | No | Model identifier used by the deprecated legacy connection. If omitted, the existing value is retained. |
+| `studioUrl` | `string` | No | Associated AgentScope Studio service URL. Omission preserves the stored declaration (or absence), without backfilling defaults. |
+| `studioProject` | `string` | No | Associated AgentScope Studio project identifier. Omission preserves the stored declaration (or absence), without backfilling defaults. |
+| `selectedConnection` | `string` | No | Connection ID used by routing. Non-blank values are trimmed, then validated to contain only ASCII letters, digits, `-`, and `_`, with at least one letter or digit; lowercase with `Locale.ROOT` and remove `-` and `_` to store the canonical ID. Empty or whitespace-only strings persist a JSON `null` clear declaration for `Automatic`, preserved by unrelated saves. Omission or JSON `null` keeps the stored selection. Deployment selection still takes precedence. Invalid syntax or a canonicalized ID naming a missing, disabled, or unavailable connection returns HTTP 400. Omitting the field preserves the raw stored selection declaration. |
 
 #### Response Data
 
@@ -9115,7 +9154,7 @@ A user identity with the corresponding `namespace write` permission is required.
 ```shell
 curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X POST 'http://127.0.0.1:8080/v3/console/copilot/config' \
   -H 'Content-Type: application/json' \
-  -d '{"apiKey":"your-api-key","model":"qwen-turbo","studioUrl":"http://127.0.0.1:8080","studioProject":"NacosCopilot"}'
+  -d '{"selectedConnection":"prodqwen","apiKey":"your-api-key","model":"qwen-max","studioUrl":"http://127.0.0.1:8080","studioProject":"NacosCopilot"}'
 ```
 
 * Response example
