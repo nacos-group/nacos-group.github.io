@@ -74,7 +74,7 @@ nacos-setup -v 2.5.2
 nacos-setup -p 18848 -v 3.3.0
 
 # Run in background
-nacos-setup --detach -v 3.3.0
+nacos-setup --daemon -v 3.3.0
 
 # Specify installation directory
 nacos-setup -d /opt/nacos -v 3.3.0
@@ -229,7 +229,7 @@ curl -X GET 'http://127.0.0.1:8848/nacos/v3/client/cs/config?dataId=quickstart.t
 | `-p, --port PORT` | Service main port | 8848 |
 | `--no-start` | Do not start automatically after installation | - |
 | `--adv` | Advanced mode (interactive configuration) | - |
-| `--detach` | Run in background mode | - |
+| `--daemon` | Run in background mode | - |
 | `--datasource-conf` | Configure global datasource | - |
 | `-h, --help` | Show help information | - |
 
