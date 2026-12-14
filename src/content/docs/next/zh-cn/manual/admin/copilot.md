@@ -14,9 +14,9 @@ Nacos Copilot 是控制台侧的 AI 助手，提供 Prompt 调试与优化、Ski
 
 ## 1. 启用条件
 
-Copilot 在控制台部署中默认启用，并且需要至少一个可路由的模型连接才能使用。`nacos.deployment.type=server` 时不会加载该模块。可显式设置 `nacos.copilot.enabled=false` 关闭。
+Copilot 在控制台部署中默认启用。`nacos.deployment.type=server` 时不会加载该模块。可显式设置 `nacos.copilot.enabled=false` 关闭。
 
-没有可路由连接时，Copilot 保持不可用状态，而不是让单个请求失败。控制台设置页会显示当前连接状态。
+每个请求都需要一个可运行的连接：声明已启用、字段合法且凭据可用。没有任何连接满足条件时，请求会返回配置错误，而不是静默回退。控制台设置页会显示当前用于服务请求的连接。
 
 ## 2. 定义连接
 
@@ -35,7 +35,7 @@ nacos.copilot.selectedConnection=prodqwen
 | `providerId` | 是 | 由 Copilot 模型解析器识别的提供方标识，例如 `dashscope`。 |
 | `model` | 是 | 提供方支持的模型标识。 |
 | `apiKey` | 否 | 调用提供方使用的凭据。 |
-| `baseUrl` | 否 | 自定义接入地址。必须使用 HTTPS 且解析到公网地址，除非其 host 命中 `nacos.copilot.base-url.allowlist`。 |
+| `baseUrl` | 否 | 自定义接入地址。声明时只检查其是否为带 scheme 与 host 的 URI；HTTPS、公网地址和 allowlist 规则在发送请求时校验。 |
 | `endpointPath` | 否 | 追加到解析后地址的路径。 |
 | `displayName` | 否 | 控制台展示名，默认为连接名。 |
 | `enabled` | 否 | 连接是否可被路由，默认 `true`。 |
@@ -71,23 +71,23 @@ NACOS_COPILOT_CONNECTIONS_PRODQWEN_APIKEY=<key>
 NACOS_COPILOT_SELECTEDCONNECTION=prodqwen
 ```
 
-连接字段使用 `NACOS_COPILOT_CONNECTIONS_PRODQWEN_` 前缀；`apiKey` 对应 `APIKEY`，不是 `API_KEY`。选择是独立的全局配置项 `NACOS_COPILOT_SELECTEDCONNECTION`。
+连接字段使用 `NACOS_COPILOT_CONNECTIONS_PRODQWEN_` 前缀；`apiKey` 的 `APIKEY` 与 `API_KEY` 两种写法都能绑定，建议统一用 canonical 的 `APIKEY`。选择是独立的全局配置项 `NACOS_COPILOT_SELECTEDCONNECTION`。
 
 `NACOS_COPILOT_CONNECTIONS_PROD_QWEN_*` 在环境变量枚举中对应路径 `prod.qwen`，不是单个连接名 `prod-qwen`。它可以覆盖配置文件中已知的 `prod-qwen` 前缀，但不推荐用于仅靠环境变量声明连接。后端不会拼接路径元素或猜测连接名；请使用上面的 `PRODQWEN` 写法。
 
 ### 2.3 校验
 
-每个连接都会在加载期校验：`providerId` 与 `model` 必填，提供方前缀必须可解析，显式 `baseUrl` 必须通过 HTTPS 与公网地址检查。校验失败的连接会被标记为不可用并附带诊断原因，其他连接继续提供服务。
+每个声明会在加载期校验：`providerId` 与 `model` 必填，显式 `baseUrl` 必须是带 scheme 与 host 的 URI。除此之外不做探测——不解析提供方前缀、不使用凭据、不构建客户端。名称合法但校验失败的声明会标记为 `configValid=false` 并附带 `invalidReason`，仍然可见；名称不符合第 2.1 节语法的声明在进入校验前即被跳过，不会出现在连接表中。连接被禁用、缺少凭据或提供方不可达仍属于合法声明，在发送请求时才处理。
 
 ## 3. 选择与回退
 
-Copilot 按以下顺序路由请求：
+Copilot 按以下顺序尝试候选连接：
 
 1. `nacos.copilot.selectedConnection` 指定的连接；
-2. 否则第一个可用的部署侧连接；
-3. 否则第一个可用的 legacy 连接。
+2. 否则按连接表顺序遍历部署侧连接；
+3. 否则 legacy 连接。
 
-连接按优先级、再按名称排序，因此平局结果确定：部署侧连接优先于 legacy 连接。指定的连接不存在、被禁用或不可用时，会回退到默认顺序，并在刷新时输出告警。当 `nacos.copilot.enabled=false` 关闭 Copilot 时不路由任何连接：页面显示当前没有生效连接，API 返回 `null` 的 `activeConnection`，连接列表仍会展示。
+只有已启用、声明合法且凭据可用的候选才会被采用。某个候选无法构建时，Copilot 会在尚未发送任何内容前转向下一个；请求一旦发出，不会改由其他连接重试。连接按优先级、再按名称排序，因此平局结果确定，部署侧连接优先于 legacy 连接。指定的连接不存在、被禁用、声明非法或无法运行时会被跳过，并在刷新时输出告警。当 `nacos.copilot.enabled=false` 关闭 Copilot 时不路由任何连接：页面显示当前没有生效连接，API 返回 `null` 的 `activeConnection`，连接列表仍会展示。
 
 ## 4. 配置优先级与刷新
 
@@ -101,11 +101,11 @@ merged 部署中，配置文件新增或修改的项无需重启即可刷新 Cop
 
 ## 5. 控制台行为
 
-控制台设置页会列出所有连接及其来源（`部署配置` 或 `旧版配置`）、模型、可用性，以及在密钥来自进程环境时显示 `密钥来自环境变量` 标记；同时显示当前实际使用的连接，并保存提交的选择。只有存在、已启用且可用的连接才能被选中，否则保存请求会被拒绝。校验依据上一次刷新得到的连接表，因此在废弃区填入的密钥需要先保存，legacy 连接才能被选中。保存会等待同步刷新，包括模型校验、显式 `baseUrl` 的 DNS 查询，以及已配置 Studio 的初始化。Step5 异步保存/校验仍未落地；当前状态字段继续使用 `available` 与 `unavailableReason`。选择 `自动` 会清除已存选择，回到默认选择顺序；已存选择无法继续服务时，表单一律回退到 `自动`。
+控制台设置页会列出所有连接及其来源（`部署配置` 或 `旧版配置`）、模型、声明合法性（`configValid`/`invalidReason`），以及在密钥来自进程环境时显示 `密钥来自环境变量` 标记；同时显示当前实际使用的连接，并保存提交的选择。任何已声明连接都可以被选中，包括被禁用、声明非法或缺少凭据的连接；可用性在发送请求时判定，无法运行的已选连接会被跳过。选择仅校验 ID 语法以及连接是否存在于上一次刷新得到的连接表中，因此同一次保存才首次声明的连接需要等到下一次刷新后才能被选中。保存只做校验、持久化和重新发布本节点快照，不进行 DNS 查询、提供方探测或 Studio 等待。选择 `自动` 会清除已存选择，回到默认选择顺序。
 
 部署配置优先于已存选择。设置了 `nacos.copilot.selectedConnection` 时，从控制台保存的连接（或 `自动`）会写入配置，但不会改变当前使用的连接。页面会显示提示并指出部署配置指定的连接；API 通过 `effectiveSelectedConnection` 和 `selectedConnectionSource` 返回生效选择及其来源：部署配置声明时为 `DEPLOYMENT`，已存值生效时为 `STORED`，没有配置任何选择时为 `NONE`。移除该部署项并重启节点后，已存选择才会生效。
 
-Console API 的合法 `selectedConnection`、`effectiveSelectedConnection` 及 `activeConnection`、`connections[].name` 返回 canonical ID。部署或存储中的非法非空选择保留原值及来源用于诊断，并告警回退；它不是 `自动` 清除，也不是可路由 ID。UI 直接提交后端 ID，`displayName` 仅用于展示。GET 将合法已存选择归一化后返回，不会重写文档；无关补丁保留原始已存声明。提交非空选择时校验 ID 语法并保存 canonical ID；空串或纯空白为 `自动` 持久化 JSON `null` 清除声明。省略字段或提交 JSON `null` 保留已存选择。语法非法或连接不存在、被禁用、不可用时返回 HTTP 400。
+Console API 的合法 `selectedConnection`、`effectiveSelectedConnection` 及 `activeConnection`、`connections[].name` 返回 canonical ID。部署或存储中的非法非空选择保留原值及来源用于诊断，并告警回退；它不是 `自动` 清除，也不是可路由 ID。UI 直接提交后端 ID，`displayName` 仅用于展示。GET 将合法已存选择归一化后返回，不会重写文档；无关补丁保留原始已存声明。提交非空选择时校验 ID 语法并保存 canonical ID；空串或纯空白为 `自动` 持久化 JSON `null` 清除声明。省略字段或提交 JSON `null` 保留已存选择。语法非法，或选择未指向任何已声明连接时返回 HTTP 400；被禁用、声明非法或缺少凭据的连接会被接受。
 
 已存文档无法读取或不是合法 JSON 对象时，读取接口返回 HTTP 503 / `SERVER_ERROR`，不返回凭证细节或虚构默认值；JSON 后的多余内容也会被拒绝。保存遇到同样的文档时，会在写入前拒绝请求。
 

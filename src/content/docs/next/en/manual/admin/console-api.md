@@ -9054,8 +9054,8 @@ None
 | data.connections[].model | `string` | Model identifier used by the connection. |
 | data.connections[].source | `string` | `DEPLOYMENT` for `nacos.copilot.connections.*`, `LEGACY` for the deprecated api key/model connection. |
 | data.connections[].enabled | `boolean` | Whether the connection is enabled. |
-| data.connections[].available | `boolean` | Whether the connection passed load-time validation. |
-| data.connections[].unavailableReason | `string` | Diagnostic reason when the connection is unavailable. |
+| data.connections[].configValid | `boolean` | Whether the declaration satisfies the connection contract. Disabled connections, missing credentials, and unreachable providers stay valid. |
+| data.connections[].invalidReason | `string` | Diagnostic reason when the declaration is invalid. |
 | data.connections[].apiKeyConfigured | `boolean` | Whether the connection carries a credential; the credential itself is never returned. |
 | data.connections[].actualSource | `string` | Where the effective credential comes from: `ENVIRONMENT` for the legacy connection using `COPILOT_API_KEY`, `DEPLOYMENT` when the key is declared in the deployment configuration, `CONSOLE` when it comes from the stored console value, or `null` when the connection has no credential. Only the source is exposed, never the value. |
 
@@ -9090,7 +9090,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
         "model": "qwen-max",
         "source": "DEPLOYMENT",
         "enabled": true,
-        "available": true,
+        "configValid": true,
         "apiKeyConfigured": true,
         "actualSource": "DEPLOYMENT"
       }
@@ -9109,7 +9109,7 @@ Create or update the Copilot configuration. Only `apiKey`, `model`, `studioUrl`,
 
 The save validates, reads the stored document, persists the patch, then resolves and atomically activates the new snapshot. For an existing document, local and remote saves use its MD5 for a CAS conditional update and re-read/re-apply the patch on conflict. When the document is missing, the first publish uses ordinary create-or-update semantics, with no non-overwrite guarantee for concurrent first publishes. A read failure before persistence rejects the save without writing; a failed persist leaves runtime state unchanged. A runtime activation exception returns HTTP 500 / `SERVER_ERROR` with "stored but not activated" and a sanitized reason: the document is stored, but this node keeps its previous snapshot until another refresh. A rare local read failure after persistence remains a deferred gap, logged without compensation or a new state protocol.
 
-`selectedConnection` is validated against the connection table from the most recent configuration refresh, so the check itself does not contact the provider. The save waits for synchronous refresh, including model validation, DNS lookup for an explicit `baseUrl`, and Studio initialization when configured. Step5 asynchronous save/validation and a `configValid` migration remain pending; the current API retains `available` and `unavailableReason`. Adding a stored key for the legacy connection and selecting that connection therefore takes two requests: save the key first, then the selection once the refreshed table reports the connection as available. Clearing a stored key while keeping the same selection is accepted, and a successful save does not leave the connection in a pending state; it is simply re-evaluated by the refresh that follows.
+`selectedConnection` is checked only for ID syntax and for naming a connection declared in the table from the most recent configuration refresh. A disabled, invalid, or credential-less connection is accepted; usability is decided when a request is sent. The save persists, then rebuilds and republishes this node's snapshot; it performs no DNS lookup, provider probe, or Studio wait. Adding a stored key for the legacy connection and selecting that connection in the same request is valid when `legacy` is already in the last refreshed table; otherwise select it after the next refresh. Clearing a stored key while keeping the same selection is accepted, and a successful save does not leave the connection in a pending state.
 
 #### Since
 
@@ -9137,7 +9137,7 @@ A user identity with the corresponding `namespace write` permission is required.
 | `model` | `string` | No | Model identifier used by the deprecated legacy connection. If omitted, the existing value is retained. |
 | `studioUrl` | `string` | No | Associated AgentScope Studio service URL. Omission preserves the stored declaration (or absence), without backfilling defaults. |
 | `studioProject` | `string` | No | Associated AgentScope Studio project identifier. Omission preserves the stored declaration (or absence), without backfilling defaults. |
-| `selectedConnection` | `string` | No | Connection ID used by routing. Non-blank values are trimmed, then validated to contain only ASCII letters, digits, `-`, and `_`, with at least one letter or digit; lowercase with `Locale.ROOT` and remove `-` and `_` to store the canonical ID. Empty or whitespace-only strings persist a JSON `null` clear declaration for `Automatic`, preserved by unrelated saves. Omission or JSON `null` keeps the stored selection. Deployment selection still takes precedence. Invalid syntax or a canonicalized ID naming a missing, disabled, or unavailable connection returns HTTP 400. Omitting the field preserves the raw stored selection declaration. |
+| `selectedConnection` | `string` | No | Connection ID used by routing. Non-blank values are trimmed, then validated to contain only ASCII letters, digits, `-`, and `_`, with at least one letter or digit; lowercase with `Locale.ROOT` and remove `-` and `_` to store the canonical ID. Empty or whitespace-only strings persist a JSON `null` clear declaration for `Automatic`, preserved by unrelated saves. Omission or JSON `null` keeps the stored selection. Deployment selection still takes precedence. Invalid syntax, or a canonicalized ID naming no declared connection, returns HTTP 400; a disabled, invalid, or credential-less connection is accepted. Omitting the field preserves the raw stored selection declaration. |
 
 #### Response Data
 

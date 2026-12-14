@@ -9056,8 +9056,8 @@ Copilot 相关 API 提供配置获取/保存、Prompt 调试与优化、Skill �
 | data.connections[].model | `string` | 连接使用的模型标识。 |
 | data.connections[].source | `string` | `DEPLOYMENT` 表示来自 `nacos.copilot.connections.*`，`LEGACY` 表示已废弃的 apiKey/model 连接。 |
 | data.connections[].enabled | `boolean` | 连接是否启用。 |
-| data.connections[].available | `boolean` | 连接是否通过加载期校验。 |
-| data.connections[].unavailableReason | `string` | 连接不可用时的诊断原因。 |
+| data.connections[].configValid | `boolean` | 声明是否满足连接契约。被禁用、缺少凭据或提供方不可达仍属于合法声明。 |
+| data.connections[].invalidReason | `string` | 声明非法时的诊断原因。 |
 | data.connections[].apiKeyConfigured | `boolean` | 连接是否配置了凭据；凭据本身不会返回。 |
 | data.connections[].actualSource | `string` | 凭据实际生效来源：legacy 连接使用 `COPILOT_API_KEY` 时为 `ENVIRONMENT`，密钥来自部署配置时为 `DEPLOYMENT`，来自控制台保存值时为 `CONSOLE`，没有凭据时为 `null`。只暴露来源，不暴露值。 |
 
@@ -9092,7 +9092,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
         "model": "qwen-max",
         "source": "DEPLOYMENT",
         "enabled": true,
-        "available": true,
+        "configValid": true,
         "apiKeyConfigured": true,
         "actualSource": "DEPLOYMENT"
       }
@@ -9111,7 +9111,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 
 保存依次校验、读取已存文档、持久化补丁，再解析并原子激活新快照。已有文档时，本地和远程都以其 MD5 做 CAS 条件更新，冲突时重新读取并应用补丁；文档缺失时首次采用普通创建或更新发布，不保证并发首次发布互不覆盖。持久化前读取失败时拒绝保存，不写入；持久化失败时运行状态不变。运行时激活异常返回 HTTP 500 / `SERVER_ERROR`，说明 "stored but not activated" 并附脱敏原因：文档已保存，但当前节点保留上一份快照，直到再次刷新。持久化后本地读取偶发失败仍是延后处理的缺口，只记录日志，不做补偿，也不引入新状态协议。
 
-`selectedConnection` 依据最近一次配置刷新得到的连接表校验，校验本身不会访问模型提供方。保存会等待同步刷新，包括模型校验、显式 `baseUrl` 的 DNS 查询，以及已配置 Studio 的初始化。Step5 异步保存/校验及 `configValid` 迁移仍未落地；当前 API 保留 `available` 与 `unavailableReason`。为 legacy 连接保存密钥并选中它因此需要分两次请求：先保存密钥，待刷新后的连接表显示该连接可用，再提交选择。清除已存密钥同时保留同一选择是允许的；保存成功后连接不会进入待校验状态，而是由随后的刷新重新评估。
+`selectedConnection` 仅校验 ID 语法，以及是否指向最近一次配置刷新所得连接表中的已声明连接。被禁用、声明非法或缺少凭据的连接会被接受；可用性在发送请求时判定。保存会持久化，然后重建并重新发布本节点快照，不进行 DNS 查询、提供方探测或 Studio 等待。当 `legacy` 已存在于最近一次刷新的连接表时，新增已存密钥并在同一请求中选择它是合法的；否则需在下次刷新后再选择。清除已存密钥同时保留同一选择是允许的，保存成功后连接不会进入待校验状态。
 
 #### 起始版本
 
@@ -9139,7 +9139,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 | `model` | `string` | 否 | 已废弃的 legacy 连接使用的模型标识；省略时保留已有值。 |
 | `studioUrl` | `string` | 否 | 关联的 AgentScope Studio 服务地址；省略时保留已存声明或缺失状态，不回填默认值。 |
 | `studioProject` | `string` | 否 | 关联的 AgentScope Studio 项目标识；省略时保留已存声明或缺失状态，不回填默认值。 |
-| `selectedConnection` | `string` | 否 | 路由使用的连接 ID。非空值先去除首尾空白，再校验仅含 ASCII 字母、数字、`-`、`_` 且至少有一个字母或数字；按 `Locale.ROOT` 转小写并移除 `-`、`_`，保存 canonical ID。空串或纯空白为 `自动` 保存 JSON `null` 清除声明，保存其他字段时仍保留。省略字段或提交 JSON `null` 保留已存选择。部署选择仍优先生效。语法不合法，或归一化后指向的连接不存在、被禁用或不可用时返回 HTTP 400。省略字段时保留原始已存选择声明。 |
+| `selectedConnection` | `string` | 否 | 路由使用的连接 ID。非空值先去除首尾空白，再校验仅含 ASCII 字母、数字、`-`、`_` 且至少有一个字母或数字；按 `Locale.ROOT` 转小写并移除 `-`、`_`，保存 canonical ID。空串或纯空白为 `自动` 保存 JSON `null` 清除声明，保存其他字段时仍保留。省略字段或提交 JSON `null` 保留已存选择。部署选择仍优先生效。语法不合法，或归一化后未指向任何已声明连接时返回 HTTP 400；被禁用、声明非法或缺少凭据的连接会被接受。省略字段时保留原始已存选择声明。 |
 
 #### 返回数据
 

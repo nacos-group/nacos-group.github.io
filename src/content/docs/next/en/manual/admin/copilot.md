@@ -14,9 +14,9 @@ This page covers connection configuration, connection selection, credential hand
 
 ## 1. Enablement
 
-Copilot is enabled by default in console deployments and requires a routable model connection before it becomes available. It is not loaded when `nacos.deployment.type=server`. Set `nacos.copilot.enabled=false` to disable it explicitly.
+Copilot is enabled by default in console deployments. It is not loaded when `nacos.deployment.type=server`. Set `nacos.copilot.enabled=false` to disable it explicitly.
 
-When no connection is routable, Copilot stays unavailable instead of failing individual requests. The console Settings page shows the current connection state.
+Each request needs a runnable connection: an enabled declaration with valid fields and a usable credential. When none qualifies, the request fails with a configuration error instead of falling back silently. The console Settings page shows which connection would serve requests.
 
 ## 2. Define connections
 
@@ -35,7 +35,7 @@ nacos.copilot.selectedConnection=prodqwen
 | `providerId` | Yes | Model provider identifier resolved by the Copilot model resolver, for example `dashscope`. |
 | `model` | Yes | Model identifier understood by the provider. |
 | `apiKey` | No | Credential used to call the provider. |
-| `baseUrl` | No | Custom endpoint. It must use HTTPS and resolve to a public address unless its host matches `nacos.copilot.base-url.allowlist`. |
+| `baseUrl` | No | Custom endpoint. The declaration only checks that it is a URI with a scheme and a host; the HTTPS, public-address, and allowlist rules are enforced when a request is sent. |
 | `endpointPath` | No | Path appended to the resolved endpoint. |
 | `displayName` | No | Label shown in the console; defaults to the connection name. |
 | `enabled` | No | Whether the connection may be routed; defaults to `true`. |
@@ -71,23 +71,23 @@ NACOS_COPILOT_CONNECTIONS_PRODQWEN_APIKEY=<key>
 NACOS_COPILOT_SELECTEDCONNECTION=prodqwen
 ```
 
-Connection fields use the `NACOS_COPILOT_CONNECTIONS_PRODQWEN_` prefix; `apiKey` maps to `APIKEY`, not `API_KEY`. Selection is a separate global setting, `NACOS_COPILOT_SELECTEDCONNECTION`.
+Connection fields use the `NACOS_COPILOT_CONNECTIONS_PRODQWEN_` prefix. Spring's relaxed binding accepts both `APIKEY` and `API_KEY` for `apiKey`; prefer the canonical `APIKEY` form. Selection is a separate global setting, `NACOS_COPILOT_SELECTEDCONNECTION`.
 
 Environment-variable enumeration maps `NACOS_COPILOT_CONNECTIONS_PROD_QWEN_*` to the path `prod.qwen`, not the single connection name `prod-qwen`. It can override a known `prod-qwen` prefix from a configuration file, but is not recommended for an environment-only connection declaration. The backend does not join path segments or guess connection names; use the `PRODQWEN` spelling above.
 
 ### 2.3 Validation
 
-Every connection is validated at load time. `providerId` and `model` are required. The provider prefix must be resolvable, and an explicit `baseUrl` must pass the HTTPS and public-address check. A connection that fails validation is marked unavailable with its diagnostic reason, while other connections keep serving.
+Each declaration is checked at load time: `providerId` and `model` are required, and an explicit `baseUrl` must be a URI with a scheme and a host. Nothing else is probed — the provider prefix is not resolved, the credential is not used, and no client is built. A declaration with a valid name that fails these checks is marked `configValid=false` with an `invalidReason` and stays visible; a declaration whose name violates the section 2.1 grammar is skipped before validation and does not appear in the connection table. A disabled connection, a missing credential, or an unreachable provider is still a valid declaration; that is handled when a request is sent.
 
 ## 3. Selection and fallback
 
-Copilot routes requests to:
+Copilot tries candidates in this order:
 
 1. the connection named by `nacos.copilot.selectedConnection`;
-2. otherwise the first available deployment connection;
-3. otherwise the first available legacy connection.
+2. otherwise the deployment connections in table order;
+3. otherwise the legacy connection.
 
-Connections are ordered by priority and then by name, so ties resolve deterministically: deployment connections take precedence over the legacy connection. A selection that is missing, disabled, or unavailable falls back to the default order and is reported with a warning on refresh. When Copilot is disabled with `nacos.copilot.enabled=false`, no connection is routed: the settings page shows no active connection and the API returns a `null` `activeConnection`, while the connection list stays visible.
+A candidate is skipped unless it is enabled, its declaration is valid, and it carries a usable credential. If a candidate cannot be constructed, Copilot moves to the next one before anything is sent; once a request has been sent, it is not retried on another connection. Connections are ordered by priority and then by name, so ties resolve deterministically and deployment connections come before the legacy one. A selection that is missing, disabled, invalid, or otherwise not runnable is skipped with a warning on refresh. When Copilot is disabled with `nacos.copilot.enabled=false`, no connection is routed: the settings page shows no active connection and the API returns a `null` `activeConnection`, while the connection list stays visible.
 
 ## 4. Configuration precedence and refresh
 
@@ -101,11 +101,11 @@ Refresh is per node. Saving through one console does not implicitly refresh othe
 
 ## 5. Console behavior
 
-The console Settings page lists every connection with its source (`Deployment config` or `Legacy config`), model, availability, and — when the key comes from the process environment — a `Key from environment` badge, shows the connection currently in use, and stores the selection you submit. Only an existing, enabled, and available connection can be selected; the save request is rejected otherwise. The check uses the connection table from the last refresh, so a key typed into the deprecated section must be saved before the legacy connection can be selected. A save waits for synchronous refresh, including model validation, DNS lookup for an explicit `baseUrl`, and Studio initialization when configured. Step5 asynchronous save/validation is still pending; the current status fields remain `available` and `unavailableReason`. `Automatic` clears the stored selection so the default order applies, and a stored selection that can no longer serve requests falls back to `Automatic` in the form.
+The console Settings page lists every connection with its source (`Deployment config` or `Legacy config`), model, declaration validity (`configValid`/`invalidReason`), and — when the key comes from the process environment — a `Key from environment` badge, shows the connection currently in use, and stores the selection you submit. Any declared connection can be selected, including a disabled, invalid, or credential-less one; usability is decided when a request is sent, and an unrunnable selection is skipped then. Selection is checked only for ID syntax and for naming a connection in the table from the last refresh, so a connection first declared by the same save can be selected only after the next refresh. A save validates, persists, and republishes this node's snapshot; it performs no DNS lookup, provider probe, or Studio wait. `Automatic` clears the stored selection so the default order applies.
 
 Deployment configuration wins over the stored selection. When `nacos.copilot.selectedConnection` is set, a connection saved through the console — or `Automatic` — is persisted but does not change the active connection. The page shows a notice naming the deployment-selected connection, and the API reports `effectiveSelectedConnection` with `selectedConnectionSource`: `DEPLOYMENT` when the deployment declares the selection, `STORED` when the stored value is effective, and `NONE` when no selection is configured. Remove the deployment setting and restart the node to let the stored selection take effect.
 
-The Console API returns canonical IDs for valid `selectedConnection` and `effectiveSelectedConnection` values, and for `activeConnection` and `connections[].name`. A malformed non-blank deployment or stored selection is retained for diagnostics, keeps its source, and falls back with a warning; it is not an `Automatic` clear or a routable ID. The UI submits the backend ID directly; `displayName` is only a label. GET canonicalizes a valid stored selection without rewriting the document; unrelated patches preserve its raw declaration. Submitting a non-blank selection validates the ID syntax and stores the canonical ID; empty or whitespace-only strings persist a JSON `null` clear for `Automatic`. Omission or JSON `null` keeps the stored selection. Invalid syntax or a missing, disabled, or unavailable connection returns HTTP 400.
+The Console API returns canonical IDs for valid `selectedConnection` and `effectiveSelectedConnection` values, and for `activeConnection` and `connections[].name`. A malformed non-blank deployment or stored selection is retained for diagnostics, keeps its source, and falls back with a warning; it is not an `Automatic` clear or a routable ID. The UI submits the backend ID directly; `displayName` is only a label. GET canonicalizes a valid stored selection without rewriting the document; unrelated patches preserve its raw declaration. Submitting a non-blank selection validates the ID syntax and stores the canonical ID; empty or whitespace-only strings persist a JSON `null` clear for `Automatic`. Omission or JSON `null` keeps the stored selection. Invalid syntax, or a selection that names no declared connection, returns HTTP 400; a disabled, invalid, or credential-less connection is accepted.
 
 Reading an unreadable or invalid stored JSON object returns HTTP 503 / `SERVER_ERROR`, without credential details or fabricated defaults; trailing content is rejected. Saving rejects the same stored document before writing.
 
