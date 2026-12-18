@@ -9059,6 +9059,10 @@ None
 | data.connections[].apiKeyConfigured | `boolean` | Whether the connection carries a credential; the credential itself is never returned. |
 | data.connections[].actualSource | `string` | Where the effective credential comes from: `ENVIRONMENT` for the legacy connection using `COPILOT_API_KEY`, `DEPLOYMENT` when the key is declared in the deployment configuration, `CONSOLE` when it comes from the stored console value, or `null` when the connection has no credential. Only the source is exposed, never the value. |
 
+:::note
+**Migration note:** Nacos 3.4.0 is the first release to use this response format: `connections[].available` is replaced by `connections[].configValid`, and `connections[].unavailableReason` is replaced by `connections[].invalidReason`. Upgrade the Console UI, API clients, and custom integrations together with the server; an older client that checks `connection.available !== false` treats the missing field as success, even when the server returns `configValid: false`. Use the new fields for configuration diagnostics only, since a valid declaration does not guarantee that a model call will succeed.
+:::
+
 #### Examples
 
 * Request example

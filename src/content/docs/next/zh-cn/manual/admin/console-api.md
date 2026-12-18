@@ -9061,6 +9061,10 @@ Copilot 相关 API 提供配置获取/保存、Prompt 调试与优化、Skill �
 | data.connections[].apiKeyConfigured | `boolean` | 连接是否配置了凭据；凭据本身不会返回。 |
 | data.connections[].actualSource | `string` | 凭据实际生效来源：legacy 连接使用 `COPILOT_API_KEY` 时为 `ENVIRONMENT`，密钥来自部署配置时为 `DEPLOYMENT`，来自控制台保存值时为 `CONSOLE`，没有凭据时为 `null`。只暴露来源，不暴露值。 |
 
+:::note
+**迁移说明：**Nacos 3.4.0 是首个使用该响应格式的版本：`connections[].available` 改为 `connections[].configValid`，`connections[].unavailableReason` 改为 `connections[].invalidReason`。控制台 UI、API 客户端和自定义集成需要与服务端一起升级；旧客户端检查 `connection.available !== false` 时会把缺失字段当作成功，即使服务端返回 `configValid: false`。新字段仅用于配置诊断，声明合法不代表模型调用一定成功。
+:::
+
 #### 示例
 
 * 请求示例
