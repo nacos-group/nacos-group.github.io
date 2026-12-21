@@ -91,9 +91,9 @@ A candidate is skipped unless it is enabled, its declaration is valid, and it ca
 
 ## 4. Configuration precedence and refresh
 
-Each refresh captures three inputs once: the current `nacos.copilot.*` deployment configuration, raw `copilot-config.json`, and pure built-in defaults. For global fields, deployment declarations override stored values, which override defaults. An absent field inherits; a string declared as `null`, empty, or whitespace only clears the value and blocks lower sources. Stored JSON `null` clears survive unrelated saves; `false` and `0` are real values. Deployment connections replace same-name lower-source definitions as a whole; writing connection fields through the generic configuration API does not override them. A blank `nacos.copilot.selectedConnection` clears the effective selection without changing the stored selection.
+Each refresh captures three inputs once: the current runtime `nacos.copilot.*` deployment configuration, raw `copilot-config.json`, and pure built-in defaults. For global fields, deployment declarations override stored values, which override defaults. An absent field inherits; a string declared as `null`, empty, or whitespace only clears the value and blocks lower sources. Stored JSON `null` clears survive unrelated saves; `false` and `0` are real values. Deployment connections replace same-name lower-source definitions as a whole; writing connection fields through the generic configuration API does not override them. A blank `nacos.copilot.selectedConnection` clears the effective selection without changing the stored selection.
 
-In a merged deployment, additions and updates to the configuration file refresh Copilot without a restart. **Deleting a deployment key requires a restart**: the watcher retains removed keys while the process runs. A pure console deployment does not watch the file and requires a restart for any file change. Environment changes also require a restart. Removing a deployment selection lets the stored selection take effect only after restart.
+In a merged deployment, additions and updates to runtime configuration refresh Copilot without a restart. The [Console write setting](#61-temporary-compatibility-for-console-writes) is startup-only, even in a merged deployment. **Deleting a deployment key requires a restart**: the watcher retains removed keys while the process runs. A pure console deployment does not watch the file and requires a restart for any file change. Environment changes also require a restart. Removing a deployment selection lets the stored selection take effect only after restart.
 
 Refresh is per node. Saving through one console does not implicitly refresh other consoles. Keep provider dependencies and connection configuration identical, and align the storage server, namespace, and read/write permissions; shared storage alone does not synchronize runtime snapshots.
 
@@ -103,7 +103,11 @@ Refresh is per node. Saving through one console does not implicitly refresh othe
 
 ## 5. Console behavior
 
-The console Settings page lists every connection with its source (`Deployment config` or `Legacy config`), model, declaration validity (`configValid`/`invalidReason`), and — when the key comes from the process environment — a `Key from environment` badge, shows the connection currently in use, and stores the selection you submit. Any declared connection can be selected, including a disabled, invalid, or credential-less one; usability is decided when a request is sent, and an unrunnable selection is skipped then. Selection is checked only for ID syntax and for naming a connection in the table from the last refresh, so a connection first declared by the same save can be selected only after the next refresh. A save validates, persists, and republishes this node's snapshot; it performs no DNS lookup, provider probe, or Studio wait. `Automatic` clears the stored selection so the default order applies.
+The Next Console Settings page lists every connection with its source (`Deployment config` or `Legacy config`), model, declaration validity (`configValid`/`invalidReason`), and — when the key comes from the process environment — a `Key from environment` badge. It also shows the connection currently in use.
+
+Starting in Nacos 3.4.0, both Console UIs show masked Copilot settings as read-only by default. You cannot edit or save those settings, and the connection selector in the Next Console is read-only as well. The page points to deployment configuration. When writes are temporarily enabled, the page still warns that the save API will be removed.
+
+When writes are enabled, any declared connection can be selected, including a disabled, invalid, or credential-less one; usability is decided when a request is sent, and an unrunnable selection is skipped then. Selection is checked only for ID syntax and for naming a connection in the table from the last refresh, so a connection first declared by the same save can be selected only after the next refresh. A save validates, persists, and republishes this node's snapshot; it performs no DNS lookup, provider probe, or Studio wait. `Automatic` clears the stored selection so the default order applies.
 
 Deployment configuration wins over the stored selection. When `nacos.copilot.selectedConnection` is set, a connection saved through the console — or `Automatic` — is persisted but does not change the active connection. The page shows a notice naming the deployment-selected connection, and the API reports `effectiveSelectedConnection` with `selectedConnectionSource`: `DEPLOYMENT` when the deployment declares the selection, `STORED` when the stored value is effective, and `NONE` when no selection is configured. Remove the deployment setting and restart the node to let the stored selection take effect.
 
@@ -117,15 +121,27 @@ The stored api key is never returned in plain text: the Console API returns a ma
 
 ## 6. Migrate from the deprecated apiKey and model
 
-Older installations configure one implicit connection through `nacos.copilot.apiKey`, `nacos.copilot.model`, the stored console fields, or the `COPILOT_API_KEY` environment variable. That connection is still loaded as the `legacy` connection, but it is deprecated:
+**Upgrading to Nacos 3.4.0:** `POST /v3/console/copilot/config` is deprecated and disabled by default. It will be removed in a future release; the removal version has not been announced. This change does not disable Copilot or delete, clear, or rewrite any saved settings. A previously stored key can still serve through the `legacy` connection under the existing routing rules unless a higher-priority deployment value overrides or explicitly clears it. You do not need to re-enable writes or submit the key again.
 
-1. Declare a deployment connection with a stable name, `providerId`, `model`, and `apiKey`.
-2. Optionally set `nacos.copilot.selectedConnection` to that name.
+Older installations configure the implicit `legacy` connection through `nacos.copilot.apiKey`, `nacos.copilot.model`, the stored console fields, or `COPILOT_API_KEY`. For new deployments and when migrating existing ones:
+
+1. Declare a deployment connection with a stable name, `providerId`, `model`, and `apiKey`, as shown in [Define connections](#2-define-connections).
+2. Optionally set `nacos.copilot.selectedConnection` to that name. If you used the Console API to manage AgentScope Studio, move those settings to `nacos.copilot.studioUrl` and `nacos.copilot.studioProject`.
 3. Restart or trigger a configuration refresh, then confirm the active connection on the console Settings page.
-4. Remove the old `apiKey` and `model` settings once the new connection is confirmed.
+4. Once the new connection works, remove obsolete legacy deployment settings and update scripts and integrations to stop calling the save API.
 
 Notes:
 
 - Legacy credentials resolve in this order: deployment `nacos.copilot.apiKey`, stored `apiKey`, then `COPILOT_API_KEY`. An explicit clear at the highest declaring source blocks lower sources. Clearing a stored key blocks environment fallback but cannot erase a deployment credential; its source remains `DEPLOYMENT`.
-- The deprecated key and model fields remain editable even without a runtime `LEGACY` connection, so they can be configured or cleared during migration.
+- The deprecated key and model fields can be edited or cleared only when Console writes are enabled, even if there is no runtime `LEGACY` connection.
 - Without a real legacy declaration, built-in defaults do not create a synthetic legacy connection or warning. A real `LEGACY` connection logs the migration warning on each refresh and keeps serving during the deprecation window; a deployment connection merely named `legacy` does not trigger it.
+
+### 6.1 Temporary compatibility for Console writes
+
+If a script or custom integration still depends on the [deprecated save API](../console-api/#112-save-copilot-configuration), set this boolean in the deployment configuration:
+
+```properties
+nacos.copilot.console-config-write-enabled=true
+```
+
+The default is `false`. Restart each Console or merged instance serving the API; hot refresh does not apply this setting. Existing authorization, patch merge, and credential masking rules still apply. Once migrated, remove the setting or set it to `false` and restart those instances again. Turning writes off leaves everything already stored intact.
