@@ -9012,7 +9012,9 @@ Copilot 相关 API 提供配置获取/保存、Prompt 调试与优化、Skill �
 
 #### 接口描述
 
-获取当前 Copilot 配置。返回值包含已保存的可编辑字段、脱敏后的模型连接列表，以及当前实际路由到的连接。已保存的 apiKey 始终以掩码返回，连接列表中不包含任何凭据。旧连接凭据按部署 > 已存 > `COPILOT_API_KEY` 解析；最高声明层的清除阻断更低来源，已存清除不能抹掉部署密钥。没有真实旧配置声明时，不返回虚构的 `LEGACY` 连接。
+获取当前 Copilot 配置。返回值包含已保存字段、脱敏后的模型连接列表、生效选择及当前实际路由到的连接。从 Nacos 3.4.0 起，返回值还包含 `writeEnabled`，表示响应节点启动时读取的配置写入开关。关闭写入不影响配置读取或正常的 Copilot 调用。
+
+已保存的 apiKey 始终以掩码返回，连接列表中不包含任何凭据。旧连接凭据按部署 > 已存 > `COPILOT_API_KEY` 解析；最高声明层的清除阻断更低来源，已存清除不能抹掉部署密钥。没有真实旧配置声明时，不返回虚构的 `LEGACY` 连接。
 
 `selectedConnection`、`effectiveSelectedConnection` 的合法选择及 `activeConnection`、`connections[].name` 的 ID 使用 canonical ID：去除首尾空白，按 `Locale.ROOT` 转小写，再移除 `-` 与 `_`，结果只含小写 ASCII 字母和数字。部署或已存的非法非空选择保留原值及来源用于诊断，并告警回退，不视为 `自动` 清除或可路由 ID。例如 `Prod-Qwen`、`prod-qwen`、`prod_qwen` 与 `prodqwen` 均表示 `prodqwen`。归一化由后端共享的 `CopilotConnectionIdUtil` 完成；UI 直接提交后端返回的 ID，`displayName` 是独立展示名。GET 会将已存选择归一化后返回，但不会重写存储文档。详见 [Copilot 连接 ID](../copilot/#21-连接-id)。
 
@@ -9043,7 +9045,8 @@ Copilot 相关 API 提供配置获取/保存、Prompt 调试与优化、Skill �
 | 参数名 | 参数类型 | 描述 |
 |--------|----------|------|
 | data | `ConsoleCopilotConfig` | Copilot 配置视图。 |
-| data.apiKey | `string` | 已保存 apiKey 的掩码；未保存密钥时为 `null`。保存时原样提交表示保留已存密钥。 |
+| data.writeEnabled | `boolean` | 当前节点是否开启已废弃的配置 POST 接口。3.4.0 默认 `false`；不代表调用方权限或 Copilot 是否可用。 |
+| data.apiKey | `string` | 已保存 apiKey 的掩码；未保存密钥时为 `null`。开启写入后，原样提交或省略该字段可保留已存密钥。 |
 | data.model | `string` | 已保存的模型标识，用于已废弃的 legacy 连接。 |
 | data.studioUrl | `string` | 关联的 Studio 服务地址。 |
 | data.studioProject | `string` | 关联的 Studio 项目标识。 |
@@ -9082,6 +9085,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
   "code": 0,
   "message": "success",
   "data": {
+    "writeEnabled": false,
     "apiKey": "qw******ey",
     "model": "qwen-max",
     "studioUrl": "http://127.0.0.1:8080",
@@ -9107,13 +9111,21 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 }
 ```
 
-已存文档无法读取或不是合法 JSON 对象时，返回 HTTP 503 / `SERVER_ERROR`，不返回凭证细节或虚构默认值。JSON 后有多余内容也视为非法文档，保存时会在写入前拒绝。
+已存文档无法读取或不是合法 JSON 对象时，返回 HTTP 503 / `SERVER_ERROR`，不返回凭证细节或虚构默认值。JSON 后有多余内容也视为非法文档。开启写入后，保存遇到非法的已存文档会在写入前拒绝请求。
 
 ### 11.2. 保存Copilot配置
 
 #### 接口描述
 
-创建或更新 Copilot 配置，仅处理 `apiKey`、`model`、`studioUrl`、`studioProject`、`selectedConnection`；其他字段（包括 `enabled`、`defaultNamespace`）会被忽略。只修改提交的字段；未提交字段和已存 JSON `null` 清除声明会保留，不用部署值或默认值回填。未提交 `selectedConnection` 的无关补丁会保留该字段的原始已存声明，不因 GET 返回 canonical ID 而改写。即使没有运行时 `LEGACY` 连接，废弃的 `apiKey` 与 `model` 仍可编辑；新部署建议改用 `nacos.copilot.connections.*`。
+:::caution
+**从 Nacos 3.4.0 起已废弃且默认关闭。** 该接口仅为临时兼容保留，将在未来版本移除，具体版本尚未公布。请将模型和凭据迁移到 `nacos.copilot.connections.<name>.*`，将连接选择迁移到 `nacos.copilot.selectedConnection`，将 Studio 设置迁移到 `nacos.copilot.studioUrl` 和 `nacos.copilot.studioProject`。
+:::
+
+布尔配置项 `nacos.copilot.console-config-write-enabled` 默认为 `false`。需要临时兼容时，请在部署配置中设置 `nacos.copilot.console-config-write-enabled=true`，并重启每个提供该 API 的 Console 或 merged 实例。该配置项只在启动时读取，不支持热更新。详见[迁移指引](../copilot/#61-临时兼容控制台写入)。
+
+写入关闭时，通过鉴权的合法请求返回 HTTP 403，Nacos 错误码为 `40001`（`API_FUNCTION_DISABLED`），并提示调用方改用部署配置。仅更改 `selectedConnection` 的请求也会被拒绝。不改变已存配置或运行时配置；已有设置和凭据仍按既有优先级和显式清除规则读取。
+
+开启写入后，既有鉴权、补丁合并和凭据脱敏规则仍适用。仅处理 `apiKey`、`model`、`studioUrl`、`studioProject`、`selectedConnection`；其他字段（包括 `enabled`、`defaultNamespace`）会被忽略。只修改提交的字段；未提交字段和已存 JSON `null` 清除声明会保留，不用部署值或默认值回填。未提交 `selectedConnection` 的无关补丁会保留该字段的原始已存声明，不因 GET 返回 canonical ID 而改写。即使没有运行时 `LEGACY` 连接，废弃的 `apiKey` 与 `model` 也可以编辑。
 
 保存依次校验、读取已存文档、持久化补丁，再解析并原子激活新快照。已有文档时，本地和远程都以其 MD5 做 CAS 条件更新，冲突时重新读取并应用补丁；文档缺失时首次采用普通创建或更新发布，不保证并发首次发布互不覆盖。持久化前读取失败时拒绝保存，不写入；持久化失败时运行状态不变。运行时激活异常返回 HTTP 500 / `SERVER_ERROR`，说明 "stored but not activated" 并附脱敏原因：文档已保存，但当前节点保留上一份快照，直到再次刷新。持久化后本地读取偶发失败仍是延后处理的缺口，只记录日志，不做补偿，也不引入新状态协议。
 
@@ -9155,7 +9167,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 
 #### 示例
 
-* 请求示例
+* 请求示例（需临时开启写入）
 
 ```shell
 curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X POST 'http://127.0.0.1:8080/v3/console/copilot/config' \
