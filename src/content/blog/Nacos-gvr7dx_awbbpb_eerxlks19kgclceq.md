@@ -148,7 +148,7 @@ iwr -UseBasicParsing https://nacos.io/nacos-installer.ps1 | iex
 
 **单机模式与集群模式**：
 
-+ **单机模式**：适合本地开发、联调或演示，一条命令即可在本机启动一个 Nacos 实例。例如执行 `nacos-setup -v 3.2.0-beta` 安装并启动 3.2 版本；可通过 `-p` 指定端口、`-d` 指定安装目录，使用 `--detach` 后台运行。
++ **单机模式**：适合本地开发、联调或演示，一条命令即可在本机启动一个 Nacos 实例。例如执行 `nacos-setup -v 3.2.0-beta` 安装并启动 3.2 版本；可通过 `-p` 指定端口、`-d` 指定安装目录，使用 `--daemon` 后台运行。
 + **集群模式**：适合在本地模拟生产环境或多节点高可用验证。通过 `-c` 指定集群 ID、`-n` 指定节点数量，例如 `nacos-setup -c prod -n 3 -v 3.2.0-beta` 可创建 3 节点集群；支持 `--join` 加入已有集群、`--leave` 移除节点、`--clean` 清理后重建。通过 `--join`、`--leave` 配合不同 `-v` 版本号，可以在集群中逐个节点切换版本，模拟滚动升级、重启等操作，快速验证版本升级的兼容性等问题。更多参数见 [nacos-setup](https://github.com/nacos-group/nacos-setup) 使用说明。
 
 
@@ -501,5 +501,3 @@ Skills Registry 是 Nacos 3.x 架构下重要模块，在Agent 安全治理中�
 + [agentscope-java](https://github.com/agentscope-ai/agentscope-java)
 + [nacos-cli](https://github.com/nacos-group/nacos-cli)
 + [nacos-setup](https://github.com/nacos-group/nacos-setup)
-
-
