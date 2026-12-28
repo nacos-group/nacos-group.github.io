@@ -264,6 +264,35 @@ nacos.plugin.auth.nacos.token.cache.enable=true
 - 当缓存中的 token 接近过期时，登录接口会重新签发 token。
 - Docker 镜像是否暴露对应环境变量，请以当前镜像版本说明为准。
 
+## 修改密码、删除用户与滚动升级期间的 token 失效
+
+:::note
+以下说明适用于支持口令指纹的默认 Nacos 鉴权插件。版本计划尚未确定，升级前请核对目标版本的发布说明。
+:::
+
+在支持此功能的节点上，用户修改密码后，需要使用新密码重新登录。删除用户或使用相同用户名重新创建账号后，原账号的带指纹 token 也会失效。角色或权限变更仍通过授权检查生效，无需重新签发 token。
+
+### 缓存对失效时间的影响
+
+- 开启用户缓存（`nacos.plugin.auth.nacos.caching.enabled=true`）时，执行变更的节点刷新该用户的缓存。其他节点可能要等到下一次刷新（通常约 15 秒）才能识别变更。关闭用户缓存后，服务端直接查询用户存储。
+- token 缓存（`nacos.plugin.auth.nacos.token.cache.enable`）与用户缓存相互独立。即使开启 token 缓存，重新登录时也不会复用与当前口令指纹不符的 token。
+
+### 滚动升级时何时启用强制校验
+
+旧版本签发的 token 没有口令指纹。在兼容期间，只要用户仍存在，签名有效且未过期的旧 token 仍可使用。**仅修改密码无法使这类旧 token 失效。** 删除用户后，已升级节点在识别到删除操作时会拒绝该用户的 token。旧节点仍按原版本的规则处理请求。
+
+1. 新旧节点共存时，在支持该配置的节点上保持 `nacos.plugin.auth.nacos.token.fingerprint.required=false`。已升级节点会校验带指纹的 token，旧节点会忽略新增字段。
+2. 从最后一个能签发旧 token 的节点升级完成时算起，等待旧 token 全部过期。按升级前使用过的最长 `nacos.plugin.auth.nacos.token.expire.seconds` 计算。例如，原有效期为 18000 秒时，应等待 5 小时。调短当前有效期不会改变已签发 token 的过期时间。
+3. 在所有节点上设置 `nacos.plugin.auth.nacos.token.fingerprint.required=true` 并核对实际生效值。仍在使用无指纹 token 的客户端需要重新登录。
+
+### 临时配置的退出计划
+
+| 暂定版本 | `nacos.plugin.auth.nacos.token.fingerprint.required` 的行为 |
+| --- | --- |
+| 3.3.2 | 引入临时配置，默认值为 `false`。 |
+| 3.4.0 | 默认值改为 `true`。升级过渡期间仍可显式设置为 `false`。 |
+| 3.5.0 或 3.6.0，最迟 4.0 | 移除配置，强制校验指纹。升级到该版本前，请清理临时配置并完成旧 token 迁移。 |
+
 ## 开启或临时关闭鉴权范围
 
 三个范围的开关相互独立。Nacos 3.3 中省略开关等同于启用；也可以显式设置 `true`。如果升级前尚未完成 Client 凭据改造，只能把显式关闭作为有明确期限的兼容措施：
