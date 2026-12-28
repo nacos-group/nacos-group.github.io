@@ -67,6 +67,6 @@ export default [
     },
     trigger: "click",
     target: "_blank",
-    route: "http://console.nacos.io/index.html",
+    route: "https://console.nacos.io/",
   },
 ];

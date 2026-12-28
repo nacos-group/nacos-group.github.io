@@ -12,7 +12,7 @@ sidebar:
 
 For Agent/MCP drafts, review, versions, and runtime endpoints in Nacos 3.3, see [AI Registry in the current console](../../manual/admin/console.md#ai-registry). The screenshots and login instructions below are historical references and do not apply to the new console.
 
-[Nacos console](http://console.nacos.io/) aims to enhance the console for service list, health management, service management, a distributed configuration management control ability, in order to help users reduce the cost of micro management service application architecture, will provide basic functions include the following:
+[Nacos console](https://console.nacos.io/) aims to enhance the console for service list, health management, service management, a distributed configuration management control ability, in order to help users reduce the cost of micro management service application architecture, will provide basic functions include the following:
 
 * Service management
     * Service list and health status display
