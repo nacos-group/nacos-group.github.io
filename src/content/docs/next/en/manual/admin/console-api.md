@@ -9010,7 +9010,9 @@ Copilot-related APIs provide configuration retrieval and saving, Prompt debuggin
 
 #### Description
 
-Get the current Copilot configuration. The response contains the stored editable fields, the sanitized model connection list, and the connection currently routed for Copilot. The stored api key is always masked, and no connection entry contains a credential. Legacy credentials use deployment > stored > `COPILOT_API_KEY`; a clear at the highest declaring source blocks lower sources, and a stored clear cannot erase a deployment key. Without real legacy declarations, no synthetic `LEGACY` connection is returned.
+Get the current Copilot configuration. The response contains the stored fields, the sanitized model connection list, the effective selection, and the connection currently routed for Copilot. Starting in Nacos 3.4.0, it also reports `writeEnabled`, the serving node's startup setting for configuration writes. Reads and normal Copilot requests are unaffected when writes are disabled.
+
+The stored api key is always masked, and no connection entry contains a credential. Legacy credentials use deployment > stored > `COPILOT_API_KEY`; a clear at the highest declaring source blocks lower sources, and a stored clear cannot erase a deployment key. Without real legacy declarations, no synthetic `LEGACY` connection is returned.
 
 Valid selections in `selectedConnection` and `effectiveSelectedConnection`, and IDs in `activeConnection` and `connections[].name`, use canonical IDs: trim leading and trailing whitespace, lowercase with `Locale.ROOT`, then remove `-` and `_`, leaving only lowercase ASCII letters and digits. A malformed non-blank deployment or stored selection is retained for diagnostics with its source and falls back with a warning, rather than becoming an `Automatic` clear or a routable ID. For example, `Prod-Qwen`, `prod-qwen`, `prod_qwen`, and `prodqwen` all identify `prodqwen`. The shared backend `CopilotConnectionIdUtil` handles normalization; the UI submits the ID returned by the backend, while `displayName` is a separate display label. GET returns a canonicalized stored selection without rewriting the stored document. See [Copilot connection IDs](../copilot/#21-connection-ids).
 
@@ -9041,7 +9043,8 @@ None
 | Name | Type | Description |
 |--------|----------|------|
 | data | `ConsoleCopilotConfig` | Copilot configuration view. |
-| data.apiKey | `string` | Masked stored api key; `null` when no key is stored. Save it unchanged to keep the stored key. |
+| data.writeEnabled | `boolean` | Whether the deprecated configuration POST is enabled on this node. Defaults to `false` in 3.4.0; does not indicate caller permissions or whether Copilot can serve requests. |
+| data.apiKey | `string` | Masked stored api key; `null` when no key is stored. If writes are enabled, send it unchanged or omit it to keep the stored key. |
 | data.model | `string` | Stored model identifier used by the deprecated legacy connection. |
 | data.studioUrl | `string` | associated Studio service address. |
 | data.studioProject | `string` | associated Studio project identifier. |
@@ -9080,6 +9083,7 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
   "code": 0,
   "message": "success",
   "data": {
+    "writeEnabled": false,
     "apiKey": "qw******ey",
     "model": "qwen-max",
     "studioUrl": "http://127.0.0.1:8080",
@@ -9105,13 +9109,21 @@ curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X GET 'http://127.0.0.1:8080/v3/co
 }
 ```
 
-An unreadable or invalid stored JSON object returns HTTP 503 / `SERVER_ERROR`, without credential details or fabricated defaults. JSON followed by trailing content is also invalid; saving rejects it before writing.
+An unreadable or invalid stored JSON object returns HTTP 503 / `SERVER_ERROR`, without credential details or fabricated defaults. JSON followed by trailing content is also invalid. When writes are enabled, saving rejects an invalid stored document before writing.
 
 ### 11.2. Save Copilot Configuration
 
 #### Description
 
-Create or update the Copilot configuration. Only `apiKey`, `model`, `studioUrl`, `studioProject`, and `selectedConnection` are processed; other fields, including `enabled` and `defaultNamespace`, are ignored. Only submitted fields are patched; omitted fields and stored JSON `null` clear declarations are preserved, without backfilling deployment values or defaults. Unrelated patches that omit `selectedConnection` preserve its raw stored declaration rather than rewriting it to the canonical ID returned by GET. The deprecated `apiKey` and `model` remain editable even without a runtime `LEGACY` connection; prefer `nacos.copilot.connections.*` for new deployments.
+:::caution
+**Deprecated and disabled by default in Nacos 3.4.0.** This API is retained for temporary compatibility only. It will be removed in a future release; the removal version has not been announced. Move model and credential settings to `nacos.copilot.connections.<name>.*`, selection to `nacos.copilot.selectedConnection`, and any Studio settings to `nacos.copilot.studioUrl` and `nacos.copilot.studioProject`.
+:::
+
+The boolean `nacos.copilot.console-config-write-enabled` defaults to `false`. For temporary compatibility, set `nacos.copilot.console-config-write-enabled=true` in deployment configuration and restart each Console or merged instance serving this API. The setting is read at startup, not on refresh. See [migration guidance](../copilot/#61-temporary-compatibility-for-console-writes).
+
+When writes are disabled, a valid request that passes authorization returns HTTP 403 with Nacos code `40001` (`API_FUNCTION_DISABLED`) and a message directing callers to deployment configuration. This includes updates that only change `selectedConnection`. No stored or runtime configuration changes. Previously stored settings and credentials are still read under the existing precedence and explicit-clear rules.
+
+When writes are enabled, existing authorization, patch merge, and credential masking rules apply. Only `apiKey`, `model`, `studioUrl`, `studioProject`, and `selectedConnection` are processed; other fields, including `enabled` and `defaultNamespace`, are ignored. Only submitted fields are patched; omitted fields and stored JSON `null` clear declarations are preserved, without backfilling deployment values or defaults. Unrelated patches that omit `selectedConnection` preserve its raw stored declaration rather than rewriting it to the canonical ID returned by GET. The deprecated `apiKey` and `model` can be edited even without a runtime `LEGACY` connection.
 
 The save validates, reads the stored document, persists the patch, then resolves and atomically activates the new snapshot. For an existing document, local and remote saves use its MD5 for a CAS conditional update and re-read/re-apply the patch on conflict. When the document is missing, the first publish uses ordinary create-or-update semantics, with no non-overwrite guarantee for concurrent first publishes. A read failure before persistence rejects the save without writing; a failed persist leaves runtime state unchanged. A runtime activation exception returns HTTP 500 / `SERVER_ERROR` with "stored but not activated" and a sanitized reason: the document is stored, but this node keeps its previous snapshot until another refresh. A rare local read failure after persistence remains a deferred gap, logged without compensation or a new state protocol.
 
@@ -9153,7 +9165,7 @@ A user identity with the corresponding `namespace write` permission is required.
 
 #### Examples
 
-* Request example
+* Request example (requires the temporary write opt-in)
 
 ```shell
 curl -H "accessToken: ${NACOS_ACCESS_TOKEN}" -X POST 'http://127.0.0.1:8080/v3/console/copilot/config' \
