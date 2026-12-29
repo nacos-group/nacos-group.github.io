@@ -6,9 +6,9 @@ export const SITE_DESCRIPTION = 'Welcome to my website!';
 
 // 吊顶提示文案
 export const TOPBAR = {
-    "text": "Alibaba Cloud AI Agent Handbook 已开源，汇集50+工程师的一手实践经验",
-    "mobileText": "Alibaba Cloud AI Agent Handbook 已开源，汇集50+工程师的一手实践经验",
-    "link": "https://github.com/aliyun/ai-agent-handbook",
+    "text": "Agent 工程难题库现已开源，每周更新，不断更",
+    "mobileText": "Agent 工程难题库现已开源，每周更新，不断更",
+    "link": "https://aliyun.github.io/ai-agent-handbook/problems/",
     "target": "_blank",
     "display": true
 }
