@@ -1,5 +1,5 @@
 ---
-import { useTranslations } from "@i18n/util";
+import { isChinese, useTranslations } from "@i18n/util";
 const t = useTranslations(Astro);
 import Button from "@components/common/Button.astro";
 const friendLinks = [
@@ -118,7 +118,7 @@ const friendLinks = [
         <ul class="list-none w-full h-4 ps-0">
           <li>
             <a
-              href="/download/nacos-server/"
+              href={isChinese(Astro) ? "/download/nacos-server/" : "/en/download/nacos-server/"}
               class="text-[.875rem] font-medium leading-5 tracking-normal mb-4 text-gray-04 no-underline"
             >
               {t("commmon.footer.actions.distribution")}

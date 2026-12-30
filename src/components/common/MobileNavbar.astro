@@ -22,8 +22,8 @@ for (let i = 0; i < dataSource.length; i++) {
   } else {
     _item = {
       type: "link",
-      label: item.label,
-      href: item.route,
+      label: ifzh ? item.label : item.translations.en,
+      href: !ifzh && item.target === "_self" && item.route ? `/en${item.route}` : item.route,
       isCurrent: false,
     };
   }

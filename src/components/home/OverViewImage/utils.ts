@@ -81,7 +81,7 @@ export const hoverNacosData = {
       link: "https://nacos.io/",
     },
     最新版本: {
-      link: "https://github.com/alibaba/nacos/releases/tag/2.1.2",
+      link: "https://github.com/alibaba/nacos/releases/latest",
     },
     快速入门: {
       link: "https://nacos.io/zh-cn/docs/v2/quickstart/quick-start.html",
