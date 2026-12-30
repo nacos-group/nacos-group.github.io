@@ -1,5 +1,5 @@
 ---
-import { useTranslations } from "@i18n/util";
+import { isChinese, useTranslations } from "@i18n/util";
 import StarAndForkV2 from "./StarAndForkV2/index.tsx";
 import sendFetch from "@/utils/sendFetch";
 import type { StarAndForkT } from 'src/types';
@@ -37,10 +37,11 @@ const { stargazers_count=0, forks_count=0 }:StarAndForkT = await sendFetch("http
                 <div>
                     <a
                         class="mr-2.5 text-xs text-gray-07 no-underline"
-                        href="https://github.com/alibaba/nacos/releases/tag/3.3.1"
+                        href="https://github.com/alibaba/nacos/releases/tag/3.3.2"
                         target="_blank"
                     >
-                            {t("home.introduce.nacos.release.note.1")}
+                        <span class="hidden md:inline">{t("home.introduce.nacos.release.note.1")}</span>
+                        <span class="md:hidden">{t("home.introduce.nacos.release.note.1.mobile")}</span>
                     </a>
                     |
                     <a
@@ -52,6 +53,12 @@ const { stargazers_count=0, forks_count=0 }:StarAndForkT = await sendFetch("http
                     </a>
                 </div>
                 <span class="text-xs text-gray-09">{t("home.introduce.nacos.notes")}</span>
+                <a
+                    class="ml-2.5 text-xs text-blue-07"
+                    href={isChinese(Astro) ? "/download/nacos-server/" : "/en/download/nacos-server/"}
+                >
+                    {t("commmon.actions.download")}
+                </a>
               </div>
         </div>
         <div class="absolute w-full earth-background-cover-img"></div>
