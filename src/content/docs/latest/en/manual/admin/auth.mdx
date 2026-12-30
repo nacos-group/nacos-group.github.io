@@ -264,6 +264,35 @@ Notes:
 - When a cached token is close to expiration, the login API issues a new token.
 - Check your current image version for Docker environment variable support.
 
+## Token Invalidation And Rolling Upgrades
+
+:::note
+This section applies to versions of the default Nacos auth plugin that support password fingerprints. The release targets are tentative. Check the release notes for your target version before upgrading.
+:::
+
+On a server that supports fingerprint validation, changing a password invalidates tokens issued with the previous fingerprint. Sign in again with the new password. Deleting an account also invalidates its fingerprinted tokens, even if you recreate the account with the same username. Role and permission changes take effect through authorization checks without requiring a new token.
+
+### How Caching Affects Invalidation
+
+- With the user cache enabled (`nacos.plugin.auth.nacos.caching.enabled=true`), the server that processes the change refreshes the affected user entry. Other servers may take until the next cache refresh (typically about 15 seconds) to see the change. With the user cache disabled, servers query the user store directly.
+- The token cache (`nacos.plugin.auth.nacos.token.cache.enable`) is independent of the user cache. Even with token caching enabled, a new login never reuses a token whose fingerprint differs from the current one.
+
+### When To Require Fingerprints
+
+Tokens issued by earlier versions have no password fingerprint. During migration, upgraded servers accept these tokens if the user still exists, the signature is valid, and the token has not expired. **Changing a password alone does not invalidate these legacy tokens.** Once an upgraded server sees that a user has been deleted, it rejects that user's tokens. Older servers continue to apply their original rules.
+
+1. While server versions differ, keep `nacos.plugin.auth.nacos.token.fingerprint.required=false` on servers that support it. Upgraded servers validate fingerprints when present. Older servers ignore the new field.
+2. After upgrading the last server that can issue legacy tokens, wait for all legacy tokens to expire. Use the longest previous value of `nacos.plugin.auth.nacos.token.expire.seconds`. For example, wait 5 hours for a lifetime of 18000 seconds. Reducing the configured lifetime does not change the expiration time of existing tokens.
+3. Set `nacos.plugin.auth.nacos.token.fingerprint.required=true` and verify the effective value on every server. Clients still using tokens without a fingerprint must sign in again.
+
+### Planned Removal Of The Temporary Setting
+
+| Tentative release | Behavior of `nacos.plugin.auth.nacos.token.fingerprint.required` |
+| --- | --- |
+| 3.3.2 | Introduce the temporary setting with a default of `false`. |
+| 3.4.0 | Change the default to `true`. Operators can still explicitly set `false` during migration. |
+| 3.5.0 or 3.6.0, no later than 4.0 | Remove the setting and always require fingerprints. Finish migrating legacy tokens and remove the temporary setting before upgrading to this release. |
+
 ## Enable Or Temporarily Disable An Auth Scope
 
 The three scope switches are independent. Omitting a switch in Nacos 3.3 enables that scope; you may also set `true` explicitly. If client credential rollout is incomplete before an upgrade, use an explicit Client-scope opt-out only as a time-bounded compatibility measure:
