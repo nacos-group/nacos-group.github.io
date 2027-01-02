@@ -74,7 +74,7 @@ nacos-setup -v 2.5.2
 nacos-setup -p 18848 -v 3.3.0
 
 # 后台运行
-nacos-setup --detach -v 3.3.0
+nacos-setup --daemon -v 3.3.0
 
 # 指定安装目录
 nacos-setup -d /opt/nacos -v 3.3.0
@@ -229,7 +229,7 @@ curl -X GET 'http://127.0.0.1:8848/nacos/v3/client/cs/config?dataId=quickstart.t
 | `-p, --port PORT` | 服务主端口 | 8848 |
 | `--no-start` | 安装后不自动启动 | - |
 | `--adv` | 高级模式（交互式配置） | - |
-| `--detach` | 后台模式运行 | - |
+| `--daemon` | 后台模式运行 | - |
 | `--datasource-conf` | 配置全局数据源 | - |
 | `-h, --help` | 显示帮助信息 | - |
 
